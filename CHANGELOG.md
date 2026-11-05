@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.48
+
+- **Your phone joins Tailscale without signing in.** Paste a Tailscale API access token in Settings › API's Tailscale section, and each new pairing code for your phone also carries a one-time Tailscale key: single use, approved already, and good for 10 minutes. ProJict on your phone joins your Tailscale with it, without signing in. The token is kept protected on this computer and only ever sent to Tailscale's API. Without one, or when it has expired, the code says so and the phone signs in itself.
+
 ## 0.1.47 (2026-11-05)
 
 - **A To test tab for what agents ask you to try.** When something needs a person to try it by hand, an agent asks on the item (`ask_to_test`, or with `complete_item`): a few short steps, what should happen, and files if they help. It waits in the project's new **To test** tab, and a **to test** chip on the item opens it. **Works** or **Doesn't work…** (with a note and screenshots) goes back to the agent like an approval. Doesn't work on finished work waiting for your review also sends it back with your note, while Works leaves the review to you. Agents close tests that were settled elsewhere with `close_test`, and you can answer from your own ProJict on another computer too.

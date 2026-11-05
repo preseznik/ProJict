@@ -38,4 +38,11 @@ public partial class ApiWindow : Window
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>Keeps the pasted Tailscale API access token (#3130ba7d); the box is cleared either way, so it isn't left on screen.</summary>
+    private void KeepTailscaleToken_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.SaveTailscaleToken(TailscaleToken.Password);
+        TailscaleToken.Clear();
+    }
 }

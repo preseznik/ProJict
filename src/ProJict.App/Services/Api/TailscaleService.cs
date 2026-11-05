@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
 using ProJict.Core.Api;
@@ -192,6 +193,57 @@ public sealed class TailscaleService
             if (text == 0) return "";
             try { return Marshal.PtrToStringUTF8(text) ?? ""; }
             finally { ProJictTsFree(text); }
+        }
+    }
+
+    // ───────────── The phone's one-time key (#3130ba7d) ─────────────
+
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+
+    /// <summary>Where Tailscale's API is; tests point it at a stand-in.</summary>
+    public string ApiBase { get; set; } = Tailscale.ApiBase;
+
+    /// <summary>A Tailscale API access token is kept (protected for the Windows user), so pairing codes carry a one-time key.</summary>
+    public bool HasApiToken => _api.Data.ProtectedTailscaleToken != null;
+
+    /// <summary>Keeps the token (protected), or forgets it with null. The problem if it doesn't look like one, else null.</summary>
+    public string? SetApiToken(string? token)
+    {
+        token = token?.Trim();
+        if (!string.IsNullOrEmpty(token) && !Tailscale.LooksLikeApiToken(token)) return "That isn't a Tailscale API access token (they start with tskey-api-).";
+        lock (_api.Store.Sync)
+            _api.Data.ProtectedTailscaleToken = string.IsNullOrEmpty(token) ? null : Sharing.SharingStore.Protect(System.Text.Encoding.UTF8.GetBytes(token));
+        _api.Store.Save();
+        RaiseChanged();
+        return null;
+    }
+
+    /// <summary>
+    /// Asks Tailscale for a one-time key for the phone (single use, approved, short-lived), with the kept token. The key,
+    /// or why not. The token and key are never logged.
+    /// </summary>
+    public async Task<(TailscaleGrant? Grant, string? Problem)> MakePhoneKeyAsync()
+    {
+        string? protectedToken;
+        lock (_api.Store.Sync) protectedToken = _api.Data.ProtectedTailscaleToken;
+        if (Sharing.SharingStore.Unprotect(protectedToken) is not { } bytes) return (null, "No Tailscale API access token is kept on this computer.");
+        var token = System.Text.Encoding.UTF8.GetString(bytes);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(ApiBase), "api/v2/tailnet/-/keys"))
+            {
+                Content = new StringContent(Tailscale.PhoneKeyRequest().ToJsonString(), System.Text.Encoding.UTF8, "application/json"),
+            };
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            using var response = await Http.SendAsync(request);
+            if (!response.IsSuccessStatusCode) return (null, Tailscale.PhoneKeyProblem((int)response.StatusCode));
+            return Tailscale.ParsePhoneKey(await response.Content.ReadAsStringAsync(), DateTime.Now) is { } grant
+                ? (grant, null)
+                : (null, "Tailscale's answer had no key in it.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return (null, "Couldn't reach Tailscale's API: " + ex.Message);
         }
     }
 

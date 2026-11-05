@@ -16,15 +16,29 @@ public static class ApiPairing
     public const string Kind = "projict-pair";
     public const int Version = 1;
 
-    public static string Payload(string name, string secret, IEnumerable<IPAddress> addresses, int port, string fingerprint) => new JsonObject
+    /// <summary>
+    /// The QR code's JSON. With <paramref name="tailscale"/>, it also holds a one-time key for the phone to join your
+    /// Tailscale without signing in (#3130ba7d): "tailscale": {"authKey", "expires"} (optional; older phones ignore it).
+    /// </summary>
+    public static string Payload(string name, string secret, IEnumerable<IPAddress> addresses, int port, string fingerprint, TailscaleGrant? tailscale = null)
     {
-        ["kind"] = Kind,
-        ["v"] = Version,
-        ["name"] = name,
-        ["token"] = secret,
-        ["urls"] = new JsonArray(addresses.Select(a => (JsonNode)Url(a, port)).ToArray()),
-        ["fingerprint"] = fingerprint,
-    }.ToJsonString();
+        var json = new JsonObject
+        {
+            ["kind"] = Kind,
+            ["v"] = Version,
+            ["name"] = name,
+            ["token"] = secret,
+            ["urls"] = new JsonArray(addresses.Select(a => (JsonNode)Url(a, port)).ToArray()),
+            ["fingerprint"] = fingerprint,
+        };
+        if (tailscale != null)
+            json["tailscale"] = new JsonObject
+            {
+                ["authKey"] = tailscale.AuthKey,
+                ["expires"] = new DateTimeOffset(tailscale.Expires).ToString("yyyy-MM-ddTHH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
+            };
+        return json.ToJsonString();
+    }
 
     public static string Url(IPAddress address, int port) => $"https://{address}:{port}";
 

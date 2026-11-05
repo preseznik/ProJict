@@ -25,6 +25,7 @@ public sealed partial class ApiViewModel : ObservableObject
         _newExpiry = ExpiryChoices.First(e => e.Days == ApiData.DefaultExpiryDays);
         // Built-in Tailscale's address comes first while it's in (#a0d11f05).
         PairingAddresses = () => ApiPairing.Order([.. Tailnet.Address is { } tailnet ? [tailnet] : Array.Empty<System.Net.IPAddress>(), .. ApiPairing.Addresses()]);
+        TailnetReady = () => Tailnet.Status.IsRunning;
         Server.Changed += Refresh;
         Tailnet.Changed += RefreshTailscale;
     }
@@ -57,9 +58,83 @@ public sealed partial class ApiViewModel : ObservableObject
 
     private void RefreshTailscale()
     {
-        foreach (var p in new[] { nameof(TailscaleOn), nameof(TailscaleText), nameof(CanSignInTailscale), nameof(CanSignOutTailscale), nameof(PairingImage), nameof(PairingText) })
+        foreach (var p in new[]
+                 {
+                     nameof(TailscaleOn), nameof(TailscaleText), nameof(CanSignInTailscale), nameof(CanSignOutTailscale), nameof(PairingImage), nameof(PairingText),
+                     nameof(HasTailscaleApiToken), nameof(TailscaleTokenText),
+                 })
             OnPropertyChanged(p);
     }
+
+    // ───────────── The phone joins Tailscale without signing in (#3130ba7d) ─────────────
+
+    /// <summary>Built-in Tailscale is in, so a phone key makes sense; tests say it is.</summary>
+    public Func<bool> TailnetReady { get; set; }
+
+    public bool HasTailscaleApiToken => Tailnet.HasApiToken;
+    public string TailscaleTokenText => Tailnet.HasApiToken
+        ? "A Tailscale API access token is kept, protected on this computer: each new pairing code carries a one-time key, so your phone joins your Tailscale without signing in."
+        : "Paste a Tailscale API access token (Tailscale's admin page › Settings › Keys › Generate access token), and each new pairing code carries a one-time key: " +
+          "your phone joins your Tailscale without signing in. It's kept protected on this computer, only ever sent to Tailscale's API, and lasts up to 90 days.";
+    [ObservableProperty] private string? _tailscaleTokenError;
+
+    /// <summary>Keeps a pasted token (protected); the problem if it isn't one.</summary>
+    public bool SaveTailscaleToken(string token)
+    {
+        TailscaleTokenError = Tailnet.SetApiToken(token);
+        if (TailscaleTokenError == null && IsPhoneSecret) _ = RequestPhoneKeyAsync();
+        return TailscaleTokenError == null;
+    }
+
+    [RelayCommand] private void ForgetTailscaleToken()
+    {
+        Tailnet.SetApiToken(null);
+        TailscaleTokenError = null;
+    }
+
+    /// <summary>The phone's one-time key in the code shown now, while it lasts; why there's none; or that it's coming.</summary>
+    private TailscaleGrant? _phoneGrant;
+    private string? _phoneGrantProblem;
+    private bool _phoneGrantPending;
+    private int _phoneGrantAsk;
+
+    private TailscaleGrant? PhoneGrant => _phoneGrant is { } grant && grant.Expires > DateTime.Now ? grant : null;
+
+    partial void OnSecretChanged(string? value)
+    {
+        _phoneGrant = null;
+        _phoneGrantProblem = null;
+        _phoneGrantPending = false;
+        _phoneGrantAsk++;
+        if (value != null && _secretIsPhone) _ = RequestPhoneKeyAsync();
+    }
+
+    /// <summary>Asks Tailscale for the phone's one-time key, for the code shown now (only with a kept token, and Tailscale in).</summary>
+    private async Task RequestPhoneKeyAsync()
+    {
+        var ask = ++_phoneGrantAsk;
+        _phoneGrant = null;
+        _phoneGrantProblem = null;
+        _phoneGrantPending = Tailnet.HasApiToken && TailnetReady();
+        OnPropertyChanged(nameof(PairingText));
+        if (!_phoneGrantPending) return;
+        var (grant, problem) = await Tailnet.MakePhoneKeyAsync();
+        // Another code since, or none any more: this key isn't for it.
+        if (ask != _phoneGrantAsk || !IsPhoneSecret) return;
+        _phoneGrantPending = false;
+        _phoneGrant = grant;
+        _phoneGrantProblem = problem;
+        OnPropertyChanged(nameof(PairingImage));
+        OnPropertyChanged(nameof(PairingText));
+    }
+
+    /// <summary>What the code says about Tailscale for the phone (after the addresses).</summary>
+    private string PhoneTailscaleText =>
+        PhoneGrant is { } grant ? $" It also lets your phone join your Tailscale once, without signing in, until {grant.Expires:HH:mm}; renew the token for a new one after that."
+        : _phoneGrantPending ? " Getting a one-time Tailscale key for the phone…"
+        : _phoneGrantProblem is { } problem ? $" There's no one-time Tailscale key in it: {problem} The phone can still sign in to Tailscale itself."
+        : TailnetReady() && !Tailnet.HasApiToken ? " Your phone signs in to Tailscale itself, or add a Tailscale API access token below so codes carry a one-time key."
+        : "";
 
     public void Refresh()
     {
@@ -208,7 +283,7 @@ public sealed partial class ApiViewModel : ObservableObject
     /// certificate's fingerprint. Only while the API serves the network over HTTPS: the phone reaches it no other way.
     /// </summary>
     public System.Windows.Media.ImageSource? PairingImage => IsPhoneSecret && Server is { IsRunning: true, Https: true } && PairingAddresses().Count > 0
-        ? PairingCode.Draw(ApiPairing.Payload(_secretFor, Secret!, PairingAddresses(), Server.Port, Server.Fingerprint))
+        ? PairingCode.Draw(ApiPairing.Payload(_secretFor, Secret!, PairingAddresses(), Server.Port, Server.Fingerprint, PhoneGrant))
         : null;
 
     /// <summary>Where the phone can find this computer, best first (built-in Tailscale's address too); tests set it.</summary>
@@ -227,7 +302,8 @@ public sealed partial class ApiViewModel : ObservableObject
                    string.Join(", ", addresses.Select(a => ApiPairing.Url(a, Server.Port))) + ". " +
                    (addresses.Any(ApiPairing.IsPrivateVpn)
                        ? "The first is Tailscale's, so it works away from home too."
-                       : "Away from home, turn on Tailscale below (it's built in), then renew this token: its address comes first.");
+                       : "Away from home, turn on Tailscale below (it's built in), then renew this token: its address comes first.") +
+                   PhoneTailscaleText;
         }
     }
 

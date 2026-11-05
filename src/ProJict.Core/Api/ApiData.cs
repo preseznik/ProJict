@@ -85,6 +85,12 @@ public sealed class ApiData
     public bool AllowNetwork { get; set; }
     /// <summary>Built-in Tailscale (#a0d11f05): this computer joins your tailnet itself, and the API is reachable there.</summary>
     public bool Tailscale { get; set; }
+    /// <summary>
+    /// A Tailscale API access token (protected for the Windows user), with which ProJict makes the phone a one-time key
+    /// for the pairing code (#3130ba7d); null while there's none. Never shown or sent anywhere but Tailscale's API.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProtectedTailscaleToken { get; set; }
     public List<ApiToken> Tokens { get; set; } = [];
     /// <summary>The HTTPS certificate for network access (PKCS#12, protected for the Windows user).</summary>
     public string? ProtectedCertificate { get; set; }
