@@ -22,6 +22,8 @@ public interface ISpeechToText : IDisposable
 /// <summary>
 /// Hears you a phrase at a time (#4980bbee): the microphone's sound is cut into phrases where you pause, and each goes to
 /// a recognizer that takes a recording (ElevenLabs, Whisper), one after the other, so what you say arrives in order.
+/// The phrases are made into text as you go on speaking, and go as one message once you've finished (a longer pause,
+/// <see cref="PhraseSplitter.TurnPause"/>), so a breath in the middle doesn't send half of what you're saying.
 /// When the recognizer fails (no credits, no network), <see cref="ISpeechIn.Failed"/> says why.
 /// </summary>
 public sealed class PhraseSpeechIn(ISoundIn sound, ISpeechToText recognizer, string name = "It") : ISpeechIn
@@ -35,6 +37,8 @@ public sealed class PhraseSpeechIn(ISoundIn sound, ISpeechToText recognizer, str
     private readonly PhraseSplitter _splitter = new(CallVoice.Rate * 2);
     private readonly CancellationTokenSource _stop = new();
     private Task _queue = Task.CompletedTask;
+    /// <summary>What you've said since you last finished, phrase by phrase (only the queue touches it).</summary>
+    private readonly List<string> _said = [];
     private bool _started;
     private bool _failed;
     private bool _playing;
@@ -118,6 +122,8 @@ public sealed class PhraseSpeechIn(ISoundIn sound, ISpeechToText recognizer, str
             if (phrase == null || _failed) return;
             _queue = _queue.ContinueWith(_ => Transcribe(phrase), TaskScheduler.Default).Unwrap();
         };
+        // You've finished (for now): what you said since goes, once its last phrase is made into text.
+        _splitter.TurnEnded += () => _queue = _queue.ContinueWith(_ => Said(), TaskScheduler.Default);
         sound.Captured += frame =>
         {
             Level?.Invoke(CallVoice.Loudness(frame));
@@ -168,14 +174,24 @@ public sealed class PhraseSpeechIn(ISoundIn sound, ISpeechToText recognizer, str
         try
         {
             var text = (await recognizer.TranscribeAsync(phrase, _stop.Token)).Trim();
-            if (!WhisperModel.IsNoise(text)) Heard?.Invoke(text);
+            if (!WhisperModel.IsNoise(text)) _said.Add(text);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException)
         {
             _failed = true;
+            Said(); // what was made into text before goes
             Failed?.Invoke(ex.Message);
         }
+    }
+
+    /// <summary>What you said since you last finished, as one message.</summary>
+    private void Said()
+    {
+        if (_said.Count == 0 || _stop.IsCancellationRequested) return;
+        var text = string.Join(" ", _said);
+        _said.Clear();
+        Heard?.Invoke(text);
     }
 
     public void Stop()

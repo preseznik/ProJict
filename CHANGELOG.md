@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: calls sent half of what you said.** With Whisper or ElevenLabs hearing you, a pause for breath in the middle of a sentence sent what you'd said so far, and the agent answered only that. Now what you say goes as one message once you've been quiet for 2 seconds; it's still made into text as you speak, so the answer isn't kept waiting for it. Speaking for over 20 seconds without a pause no longer splits it either.
+
 ## 0.1.62 (2026-11-26)
 
 - **Agents see the web browser is theirs, and whether it's on.** Agents read ProJict's browser tools as Suno's alone, since every example named a tool. Now `browser_open` leads with the web browser and says whether you allow it right now: off, this computer's sites only, or the web too. `list_tools` and `get_started` say the same, along with whether image search is on. Changing either in **Settings → Tools** tells connected agents to read their tools again.

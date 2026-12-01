@@ -24,6 +24,11 @@ public sealed class PhraseSplitter(int bytesPerSecond = 32000)
     public static readonly TimeSpan Shortest = TimeSpan.FromMilliseconds(200);
     /// <summary>A phrase this long goes as it is, and the next one starts.</summary>
     public static readonly TimeSpan Longest = TimeSpan.FromSeconds(20);
+    /// <summary>
+    /// This much quiet after a phrase means you've finished what you're saying: the phrases since go as one message. Longer
+    /// than <see cref="Pause"/>, so a breath or a moment's thought in the middle doesn't send half of it.
+    /// </summary>
+    public static readonly TimeSpan TurnPause = TimeSpan.FromMilliseconds(2000);
 
     private readonly List<byte[]> _before = [];
     private readonly List<byte[]> _phrase = [];
@@ -32,6 +37,8 @@ public sealed class PhraseSplitter(int bytesPerSecond = 32000)
     private int _quietBytes;
     private int _loudBytes;
     private double _hum = Speaking / 2;
+    /// <summary>Quiet since the last phrase ended, in bytes; -1 when no phrase ended since the last turn's end.</summary>
+    private int _sincePhrase = -1;
 
     /// <summary>In a phrase now.</summary>
     public bool InPhrase { get; private set; }
@@ -43,6 +50,8 @@ public sealed class PhraseSplitter(int bytesPerSecond = 32000)
     public event Action? Started;
     /// <summary>A phrase, all of it (with the sound from just before); or nothing, when it was too short to be one.</summary>
     public event Action<byte[]?>? Ended;
+    /// <summary>Quiet for <see cref="TurnPause"/> since a phrase ended: whoever spoke has finished, for now.</summary>
+    public event Action? TurnEnded;
 
     private int Bytes(TimeSpan time) => (int)(time.TotalSeconds * bytesPerSecond) & ~1;
 
@@ -71,6 +80,11 @@ public sealed class PhraseSplitter(int bytesPerSecond = 32000)
         {
             if (!loud)
             {
+                if (_sincePhrase >= 0 && (_sincePhrase += frame.Length) >= Bytes(TurnPause))
+                {
+                    _sincePhrase = -1;
+                    TurnEnded?.Invoke();
+                }
                 // The last moment of quiet, kept to go before a phrase.
                 _before.Add(frame);
                 _beforeBytes += frame.Length;
@@ -113,6 +127,7 @@ public sealed class PhraseSplitter(int bytesPerSecond = 32000)
     {
         InPhrase = false;
         var phrase = _loudBytes >= Bytes(Shortest) ? _phrase.SelectMany(f => f).ToArray() : null;
+        _sincePhrase = _quietBytes; // the pause that ended it counts towards the turn's end
         _phrase.Clear();
         _phraseBytes = _quietBytes = _loudBytes = 0;
         Ended?.Invoke(phrase);
