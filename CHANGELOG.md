@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.64 (2026-12-05)
+
+- **Verified sender identity in chat.** ProJict now gives new messages from known accounts a stable sender ID and role in the API, so agents can distinguish the workspace owner and other senders from their display names. Older messages remain unverified.
+
 ## 0.1.63 (2026-12-01)
 
 - **Fixed: calls sent half of what you said.** With Whisper or ElevenLabs hearing you, a pause for breath in the middle of a sentence sent what you'd said so far, and the agent answered only that. Now what you say goes as one message once you've been quiet for 2 seconds; it's still made into text as you speak, so the answer isn't kept waiting for it. Speaking for over 20 seconds without a pause no longer splits it either.
