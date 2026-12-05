@@ -790,6 +790,8 @@ public sealed partial class AgentTools : IMcpToolHost
         lock (_live) others = _live.Where(s => s != session).ToList();
         if (others.Any(s => string.Equals(s.AgentName, name, StringComparison.OrdinalIgnoreCase)))
             throw new McpToolException($"{name} is taken by another agent connected now; pick another name.", ToolProblem.Conflict);
+        if (ApiNameReserved(session, name))
+            throw new McpToolException($"{name} belongs to another API connection; pick a different name.", ToolProblem.Conflict);
         CheckNotCutOff(session, name);
         var before = TakeName(session, name);
         session.RenamedBy = null;
@@ -816,10 +818,15 @@ public sealed partial class AgentTools : IMcpToolHost
         List<McpSession> others;
         lock (_live) others = _live.Where(s => s != session).ToList();
         if (others.Any(s => string.Equals(s.AgentName, name, StringComparison.OrdinalIgnoreCase))) return $"{name} is taken by another agent connected now.";
+        if (ApiNameReserved(session, name)) return $"{name} belongs to another API connection.";
         TakeName(session, name);
         session.RenamedBy = _state.UserName;
         return null;
     }
+
+    private bool ApiNameReserved(McpSession session, string name) =>
+        _main.ApiStore.Data.Tokens.Any(token => !token.ActsAsYou && token.Id != session.TokenId &&
+            string.Equals((token.AgentName ?? token.Name).Trim(), name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Gives the session the name; what it has checked out and the channels it's in go with it, and an API token remembers

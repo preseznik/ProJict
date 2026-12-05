@@ -31,6 +31,11 @@ public sealed partial class AppState : ObservableObject
         Workspace = store.Load();
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _saveTimer.Tick += (_, _) => SaveNow();
+        if (Settings.ChatOwnerId == Guid.Empty)
+        {
+            Settings.ChatOwnerId = Guid.NewGuid();
+            MarkSettingsDirty();
+        }
         // Game studios from before the UI designer and Cinematics roles get them, nobody hired yet.
         foreach (var project in Workspace.Projects.Where(StudioFlow.AddNewRoles).ToList()) MarkDirty(project, touch: false);
         Chat = new ChatRoom(store.LoadChannels(), () => UserName);
@@ -90,7 +95,8 @@ public sealed partial class AppState : ObservableObject
     /// <summary>You in the wiki.</summary>
     public WikiAuthor WikiMe => new(UserName);
     /// <summary>You in Chat: the owner of the workspace, who moderates every channel.</summary>
-    public ChatActor ChatMe => new(UserName, false, Owner: true);
+    public ChatSender ChatOwnerSender => new(Settings.ChatOwnerId, ChatSenderRole.Owner);
+    public ChatActor ChatMe => new(UserName, false, Owner: true, Sender: ChatOwnerSender);
 
     // The PIN you approve what can't be taken back with, on this computer (#8793323e).
     private readonly ProJict.Core.Agents.PinTries _pinTries = new();

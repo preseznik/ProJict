@@ -228,6 +228,8 @@ public sealed class WorkspaceSettings
     /// <summary>Not a real group: the sidebar section for archived projects.</summary>
     public const string ArchivedGroup = "Archived";
 
+    /// <summary>Opaque owner identity for messages authored in this workspace; independent of the display name.</summary>
+    public Guid ChatOwnerId { get; set; }
     public List<Guid> ProjectOrder { get; set; } = [];
     /// <summary>Sidebar groups in order. Personal and Work are always there; the rest can be added and removed.</summary>
     public List<string> Groups { get; set; } = [PersonalGroup, WorkGroup];
