@@ -27,7 +27,8 @@ public sealed partial class HostService
     /// </summary>
     private ChatActor ChatActorOf(GuestAccount account) =>
         new(NameOf(account), false, Projects: Visible(account).Select(p => p.Id).ToHashSet(), Guest: !account.Self,
-            Hidden: _state.Projects.Where(p => p.Private).Select(p => p.Id).ToHashSet());
+            Hidden: _state.Projects.Where(p => p.Private).Select(p => p.Id).ToHashSet(),
+            Sender: account.Self ? _state.ChatOwnerSender : new ChatSender(account.Id, ChatSenderRole.Guest));
 
     private static JsonNode ChannelJson(ChatChannel channel) => JsonNode.Parse(Json.Serialize(ChatRoom.ForGuest(channel)))!;
 
@@ -139,7 +140,8 @@ public sealed partial class HostService
             var agent = (AgentNaming.WithoutVia(agentName.Trim(), account.Name) ?? agentName).Trim();
             if (agent.Length is 0 or > 40 || agent.Contains(" (via ", StringComparison.Ordinal) ||
                 (account.Self && string.Equals(agent, _state.UserName, StringComparison.OrdinalIgnoreCase))) return Refuse("That isn't an agent's name.");
-            actor = actor with { Name = account.Self ? agent : AgentNaming.Via(agent, account.Name), Agent = true };
+            // The peer supplies the agent label, not a verifiable individual agent ID.
+            actor = actor with { Name = account.Self ? agent : AgentNaming.Via(agent, account.Name), Agent = true, Sender = null };
         }
         try
         {

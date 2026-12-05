@@ -32,10 +32,18 @@ public sealed class ChatMember
     public bool Archived { get; set; }
 }
 
+/// <summary>Attribution assigned by the workspace that accepted the message, not supplied in a chat request.</summary>
+public sealed record ChatSender(Guid Id, ChatSenderRole Role);
+
+public enum ChatSenderRole { Owner, Agent, Guest }
+
 public sealed class ChatMessage
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string By { get; set; } = "";
+    /// <summary>Null for older messages and senders without a stable, authenticated identity.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChatSender? Sender { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Agent { get; set; }
     public DateTime At { get; set; } = DateTime.Now;
@@ -176,7 +184,7 @@ public sealed class ChatChannel
 /// <paramref name="Hidden"/> (your private projects, for a guest) it never sees, even ones it's in.
 /// </summary>
 public sealed record ChatActor(string Name, bool Agent, bool Owner = false, IReadOnlySet<Guid>? Projects = null, bool Guest = false,
-    IReadOnlySet<Guid>? Hidden = null);
+    IReadOnlySet<Guid>? Hidden = null, ChatSender? Sender = null);
 
 /// <summary>Something Chat doesn't allow, in words for the person or agent who tried.</summary>
 public sealed class ChatException(string message) : InvalidOperationException(message);

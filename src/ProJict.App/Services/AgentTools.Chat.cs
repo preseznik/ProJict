@@ -144,7 +144,16 @@ public sealed partial class AgentTools
 
     private ChatRoom Chat => _state.Chat;
 
-    private static ChatActor ActorOf(McpSession session) => new(session.AgentName, true, Projects: session.Projects);
+    private static ChatActor ActorOf(McpSession session) =>
+        new(session.AgentName, true, Projects: session.Projects, Sender: AgentChatSender(session));
+
+    private static ChatSender? AgentChatSender(McpSession session)
+    {
+        if (session.TokenId is not { } id || session.Parent != null) return null;
+        // Derive a public pseudonym, not the credential or its management ID.
+        var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"projict-chat-agent:{id:D}"));
+        return new ChatSender(new Guid(bytes.AsSpan(0, 16)), ChatSenderRole.Agent);
+    }
 
     private void RequireChat()
     {
@@ -952,17 +961,25 @@ public sealed partial class AgentTools
     }
 
     /// <remarks>A long message shows its start, and how to read it all, unless <paramref name="full"/> (#35c53efa).</remarks>
+    private static JsonObject? SenderJson(ChatMessage message) =>
+        !message.Notice && !message.Deleted && message.Sender is { } sender
+            ? new JsonObject { ["id"] = sender.Id.ToString(), ["role"] = sender.Role.ToString().ToLowerInvariant() }
+            : null;
+
     private JsonObject MessageJson(ChatChannel channel, ChatMessage m, string you, bool full = false, string? where = null)
     {
         if (m.Notice)
             return string.Equals(m.About, you, StringComparison.OrdinalIgnoreCase)
                 ? new JsonObject { ["notice"] = m.AboutText ?? m.Text, ["aboutYou"] = true, ["at"] = Time(m.At) }
                 : new JsonObject { ["notice"] = m.Text, ["at"] = Time(m.At) };
+        var local = where == null;
         where ??= channel.Direct ? "@" + ChatRoom.Title(channel, you) : "#" + channel.Name;
         return WithoutEmpty(new JsonObject
         {
             ["id"] = ShortId(m.Id),
             ["by"] = m.By,
+            // A mirrored workspace is not an authority for the owner of this workspace.
+            ["sender"] = local ? SenderJson(m) : null,
             ["agent"] = m.Agent ? true : null,
             ["at"] = Time(m.At),
             ["text"] = m.Deleted ? null : full ? m.Text : ChatCatchUp.Shorten(m.Text, $"read_channel {where} id={ShortId(m.Id)}"),

@@ -540,7 +540,7 @@ public sealed class ChatRoom
         var message = new ChatMessage
         {
             By = actor.Name, Agent = actor.Agent, At = NextTime(channel), Text = text, ReplyTo = replyTo, Attachments = files is { Count: > 0 } ? files : null,
-            Approval = approval, WithPin = withPin, Questions = questions,
+            Approval = approval, WithPin = withPin, Questions = questions, Sender = SenderOf(actor),
         };
         channel.Messages.Add(message);
         if (answered is { Agent: false, Notice: false })
@@ -558,10 +558,23 @@ public sealed class ChatRoom
         return message;
     }
 
+    private static ChatSender? SenderOf(ChatActor actor) => actor.Sender switch
+    {
+        { Id: var id } when id == Guid.Empty => null,
+        { Role: ChatSenderRole.Owner } when !actor.Agent && !actor.Guest => actor.Sender,
+        { Role: ChatSenderRole.Agent } when actor.Agent => actor.Sender,
+        { Role: ChatSenderRole.Guest } when !actor.Agent => actor.Sender,
+        _ => null,
+    };
+
+    private static bool IsAuthor(ChatMessage message, ChatActor actor) =>
+        message.Sender is { } sender ? sender == SenderOf(actor)
+            : message.Agent == actor.Agent && string.Equals(message.By, actor.Name, StringComparison.OrdinalIgnoreCase);
+
     public void Edit(ChatChannel channel, ChatActor actor, Guid id, string text)
     {
         var message = Message(channel, id);
-        if (!string.Equals(message.By, actor.Name, StringComparison.OrdinalIgnoreCase) || message.Notice) throw new ChatException("You can only edit your own messages.");
+        if (!IsAuthor(message, actor) || message.Notice) throw new ChatException("You can only edit your own messages.");
         if (message.Deleted) throw new ChatException("That message was deleted.");
         text = text.Trim();
         if (text.Length == 0 && message.Attachments is not { Count: > 0 }) throw new ChatException("The message is empty; delete it instead.");
@@ -649,7 +662,7 @@ public sealed class ChatRoom
     {
         var message = Message(channel, id);
         if (message.Notice) throw new ChatException("Lines from ProJict can't be deleted.");
-        if (!string.Equals(message.By, actor.Name, StringComparison.OrdinalIgnoreCase) && !IsModerator(channel, actor))
+        if (!IsAuthor(message, actor) && !IsModerator(channel, actor))
             throw new ChatException($"Only moderators of #{channel.Name} can delete other people's messages.");
         if (message.Deleted) return;
         message.Deleted = true;

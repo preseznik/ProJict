@@ -45,7 +45,8 @@ public sealed partial class GuestService
 
     /// <summary>Who the host acts as in your channels: you (linked as you), else a visitor by the host's name.</summary>
     private ChatActor BackActor(HostConnection connection) =>
-        connection.IsSelf ? _state.ChatMe : new ChatActor(connection.HostName, false);
+        connection.IsSelf ? _state.ChatMe : new ChatActor(connection.HostName, false,
+            Sender: connection.Host.GuestId == Guid.Empty ? null : new ChatSender(connection.Host.GuestId, ChatSenderRole.Guest));
 
     private JsonObject BackEntry(ChatChannel channel) => new()
     {

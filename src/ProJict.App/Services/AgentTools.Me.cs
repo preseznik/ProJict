@@ -309,6 +309,7 @@ public sealed partial class AgentTools
     private static JsonObject MessageForMe(ChatMessage m)
     {
         var json = new JsonObject { ["id"] = m.Id.ToString(), ["by"] = m.By, ["agent"] = m.Agent, ["at"] = m.At, ["text"] = m.Deleted ? "" : m.Text };
+        if (SenderJson(m) is { } sender) json["sender"] = sender;
         if (m.Notice) json["notice"] = true;
         if (m.Deleted) json["deleted"] = true;
         if (m.EditedAt != null) json["edited"] = true;
