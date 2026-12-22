@@ -47,7 +47,7 @@ public partial class SettingsWindow : Window
         AllowAgents.IsChecked = state.AppSettings.AllowAgents;
         AgentsUseChat.IsChecked = state.AppSettings.AgentsUseChat;
         ApproveInChat.IsChecked = state.AppSettings.ApproveInChat;
-        HookCommand.Text = App.Current.MainVm.AgentTools.PermissionHookCommand ?? "(it needs ProJictBridge.exe, which comes with ProJict's installer)";
+        HookCommand.Text = App.Current.MainVm.AgentTools.CodexHookCommand ?? "(it needs ProJictBridge.exe, which comes with ProJict's installer)";
         ShowClaudeHook();
         ShowPin();
         ReadOnlyTokensUseChat.IsChecked = state.AppSettings.ReadOnlyTokensUseChat;
@@ -605,7 +605,7 @@ public partial class SettingsWindow : Window
         try
         {
             Clipboard.SetText(HookCommand.Text);
-            _state.StatusText = "Copied the permission hook's command.";
+            _state.StatusText = "Copied the permission hook's command for Codex.";
         }
         catch (System.Runtime.InteropServices.ExternalException) { }
     }

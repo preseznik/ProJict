@@ -430,16 +430,17 @@ public sealed partial class AgentTools : IMcpToolHost
         value.GetString() is { Length: > 0 } token ? token : null;
 
     /// <summary>
-    /// (UI thread.) A session without a name of its own gets the one its client went by in this folder before, on its
+    /// (UI thread.) A session without a name of its own gets the one this same agent went by in this folder before, on its
     /// first call (#67422d19): an agent whose bridge started afresh (say after an update) doesn't post as "Claude Code"
-    /// meanwhile. Not when that call picks a name anyway, nor when another connected agent has the name now.
+    /// meanwhile. Not another agent there (#8f5249cc): it picks its own. Not when that call picks a name anyway either, nor
+    /// when another connected agent has the name now.
     /// </summary>
     private void GiveNameBack(McpSession session, string tool)
     {
         if (session.FolderNameChecked) return;
         session.FolderNameChecked = true;
         if (tool == "set_name" || HasOwnName(session) || session.TokenId != null) return;
-        if (AgentFolderNames.NameFor(_state.Settings, session.Client, session.WorkingDirectory) is not { } name ||
+        if (AgentFolderNames.NameFor(_state.Settings, session) is not { } name ||
             AgentNaming.Problem(name) != null || string.Equals(name, _state.UserName, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(name, session.Client, StringComparison.OrdinalIgnoreCase)) return;
         lock (_live)
@@ -449,9 +450,6 @@ public sealed partial class AgentTools : IMcpToolHost
         TakeName(session, name);
         session.NameGivenBack = session.AgentName;
     }
-
-    /// <summary>The name the session's client went by in its folder before, if any (for get_started).</summary>
-    internal string? FormerNameOf(McpSession session) => AgentFolderNames.NameFor(_state.Settings, session.Client, session.WorkingDirectory);
 
     /// <summary>
     /// Posts and comments are signed: a session without a name of its own picks one first (#67422d19), so nobody answers
@@ -851,7 +849,7 @@ public sealed partial class AgentTools : IMcpToolHost
         // The name it goes by in its folder, for when it comes back without one (#67422d19); an API token remembers its own.
         // A subagent's name is its token's, not the folder's.
         if (session.Parent != null) SubSessionRenamed(session);
-        else if (session.TokenId == null) AgentFolderNames.Remember(_state.Settings, session.Client, session.WorkingDirectory, session.AgentName, DateTime.Now);
+        else if (session.TokenId == null) AgentFolderNames.Remember(_state.Settings, session, DateTime.Now);
         // A name of its own goes with all its channels; the client's default name ("Claude Code") only with those it joined
         // in this session: other sessions went by that name before (#97eefe11).
         Chat.RenameMember(old, session.AgentName, former == null ? session.ConnectedAt : null);

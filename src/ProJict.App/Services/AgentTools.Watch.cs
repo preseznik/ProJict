@@ -84,18 +84,25 @@ public sealed partial class AgentTools
     public string WatchCommand(string agent) => $"\"{BridgeInstaller.Command}\" --watch-chat --as \"{agent}\"{DataArgument}";
 
     /// <summary>
-    /// The PermissionRequest hook's command, so agents ask you in Chat (#54ef1c15); null without the bridge (ProJict.exe
-    /// itself would start the app instead).
+    /// The PermissionRequest hook's command in Claude Code, so agents ask you in Chat (#54ef1c15); null without the bridge
+    /// (ProJict.exe itself would start the app instead).
     /// </summary>
-    public string? PermissionHookCommand => BridgeInstaller.BridgePath != null ? $"\"{BridgeInstaller.BridgePath}\" --permission-hook{DataArgument}" : null;
+    public string? PermissionHookCommand => HookCommand(codex: false);
+
+    /// <summary>The same for Codex, which runs its hooks in PowerShell (#5c80e04e).</summary>
+    public string? CodexHookCommand => HookCommand(codex: true);
+
+    private string? HookCommand(bool codex) => BridgeInstaller.BridgePath is { } bridge ? PermissionAsk.HookCommand(bridge, OtherDataRoot, codex) : null;
+
+    private string DataArgument => OtherDataRoot is { } root ? $" --data \"{root}\"" : "";
 
     /// <summary>The data folder for the bridge, when it isn't the one ProJict remembers.</summary>
-    private string DataArgument
+    private string? OtherDataRoot
     {
         get
         {
             var remembered = _state.AppSettings.DataRoot is { } root ? Path.GetFullPath(root) : null;
-            return string.Equals(remembered, _state.Store.DataRoot, StringComparison.OrdinalIgnoreCase) ? "" : $" --data \"{_state.Store.DataRoot}\"";
+            return string.Equals(remembered, _state.Store.DataRoot, StringComparison.OrdinalIgnoreCase) ? null : _state.Store.DataRoot;
         }
     }
 

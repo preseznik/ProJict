@@ -97,7 +97,7 @@
                     <DockPanel Margin="0,4,0,0">
                         <Button DockPanel.Dock="Right" Content="Copy" MinWidth="70" Margin="8,0,0,0" Click="CopyHookCommand_Click" />
                         <TextBox x:Name="HookCommand" IsReadOnly="True" TextWrapping="Wrap" FontFamily="{StaticResource MonoFont}" FontSize="12"
-                                 AutomationProperties.Name="The permission hook's command" />
+                                 AutomationProperties.Name="The permission hook's command for Codex" />
                     </DockPanel>
                     <!-- The PIN for what can't be taken back (#8793323e). -->
                     <WrapPanel Margin="0,12,0,0">

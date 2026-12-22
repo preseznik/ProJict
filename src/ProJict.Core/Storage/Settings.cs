@@ -307,7 +307,7 @@ public sealed class WorkspaceSettings
     /// <summary>The names agents picked for themselves, and the client each runs in ("Ada" → "Claude Code").</summary>
     public Dictionary<string, string>? AgentNames { get; set; }
 
-    /// <summary>The name each client last went by in each folder it worked in (AgentFolderNames); null while none.</summary>
+    /// <summary>The name each agent last went by in the folder it worked in (AgentFolderNames); null while none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, AgentFolder>? AgentFolders { get; set; }
 
