@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.66
+## 0.1.66 (2026-12-22)
 
 - **Fixed: a new agent took over another agent's name.** ProJict gives an agent its name back when its connection starts afresh, say after an update. It went by the folder, so any new agent there got the name last used in it, and could sign as someone else. Now only the same agent gets its name back: the same Claude Code session, or the same Codex thread, also when you resume it later. Anyone else picks a name of their own.
 - **Fixed: the permission command for Codex never worked.** The command in **Settings → AI agents** was written for the shell Claude Code uses, and Codex uses PowerShell, which refused it, so Codex's requests never came to Chat. It now shows one that works. If you set it up in Codex before, copy the command again; Claude Code's setup stays as it is.
