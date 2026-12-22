@@ -1,0 +1,23 @@
+<Project>
+
+  <!--
+    The .NET that ProJict ships with: the runtime packed into the installer, and the compiler and runtime of the native
+    bridge (#919b290a). Without this, both are whatever the SDK on the building PC came with, which can be months old: an
+    update could then put an older .NET on people's PCs than the one they have, without its security fixes.
+    Raise it before a release when a newer 10.0.x is out (https://dotnet.microsoft.com/download/dotnet/10.0). An SDK that
+    comes with a newer one keeps its own.
+  -->
+  <PropertyGroup>
+    <ShippedDotNetVersion>10.0.16</ShippedDotNetVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <KnownFrameworkReference Update="Microsoft.NETCore.App;Microsoft.WindowsDesktop.App;Microsoft.AspNetCore.App">
+      <LatestRuntimeFrameworkVersion Condition="'%(TargetFramework)' == 'net10.0' And $([MSBuild]::VersionLessThan('%(LatestRuntimeFrameworkVersion)', '$(ShippedDotNetVersion)'))">$(ShippedDotNetVersion)</LatestRuntimeFrameworkVersion>
+    </KnownFrameworkReference>
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler">
+      <ILCompilerPackVersion Condition="'%(TargetFramework)' == 'net10.0' And $([MSBuild]::VersionLessThan('%(ILCompilerPackVersion)', '$(ShippedDotNetVersion)'))">$(ShippedDotNetVersion)</ILCompilerPackVersion>
+    </KnownILCompilerPack>
+  </ItemGroup>
+
+</Project>

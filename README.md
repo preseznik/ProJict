@@ -308,7 +308,7 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download), [Inno Setup 6
 .\build.ps1
 ```
 
-The installer is written to `artifacts\`.
+The installer is written to `artifacts\`. It brings its own .NET, in the version set in `Directory.Build.targets` (or your SDK's, when that's newer): raise it there when a newer 10.0.x is out.
 
 ## License
 
