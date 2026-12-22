@@ -24,6 +24,10 @@ public sealed class McpSession
     public bool TakesStructuredResults => ProtocolVersion is { } version && string.CompareOrdinal(version, McpServer.StructuredSince) >= 0;
     /// <summary>The agent's working directory, passed on by the ProJict bridge.</summary>
     public string? WorkingDirectory { get; set; }
+    /// <summary>The program that started its bridge (its Claude Code, or the Codex it shares with others), which its permission requests come from too (AskingAgent); null when not known, or not on this computer.</summary>
+    public ProcessEntry? ClientProcess { get; init; }
+    /// <summary>The Codex thread it is, which its tool calls say; null for other clients.</summary>
+    public string? Thread { get; set; }
     /// <summary>Connected through the old bridge (ProJict.exe --mcp), which an update of ProJict closes, not ProJictBridge.exe.</summary>
     public bool OldBridge { get; set; }
     /// <summary>Items this agent has checked out (claimed) in this session.</summary>
@@ -337,6 +341,8 @@ public static class McpServer
 
     private static async Task<JsonObject> CallToolAsync(JsonObject? parameters, IMcpToolHost host, McpSession session, bool replay = false)
     {
+        // Codex says which of its threads calls, as its permission requests do.
+        if (Text((parameters?["_meta"] as JsonObject)?["threadId"]) is { } thread) session.Thread = thread;
         var name = Text(parameters?["name"]) ?? throw new ProtocolError(-32602, "Missing tool name");
         var tool = host.Tools.FirstOrDefault(t => t.Name == name) ?? throw new ProtocolError(-32602, $"Unknown tool: {name}");
         var arguments = parameters?["arguments"] is JsonObject args

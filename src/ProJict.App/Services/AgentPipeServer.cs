@@ -13,7 +13,7 @@ namespace ProJict.App.Services;
 /// </summary>
 public sealed class AgentPipeServer(string pipeName, IMcpToolHost host, string version,
     Func<string, int, Stream, TextReader, CancellationToken, Task>? watch = null,
-    Func<System.Text.Json.Nodes.JsonObject, string?, Stream, TextReader, CancellationToken, Task>? approve = null) : IDisposable
+    Func<System.Text.Json.Nodes.JsonObject, string?, ProcessEntry?, Stream, TextReader, CancellationToken, Task>? approve = null) : IDisposable
 {
     private CancellationTokenSource? _stop;
 
@@ -79,9 +79,9 @@ public sealed class AgentPipeServer(string pipeName, IMcpToolHost host, string v
                 if (watch != null && McpServer.WatchRequest(first) is { } agent) await watch(agent, McpServer.WatchBridgeProtocol(first), pipe, reader, stop);
                 else if (PermissionAsk.Request(first) is { } request)
                 {
-                    if (approve != null) await approve(request.Hook, request.Agent, pipe, reader, stop);
+                    if (approve != null) await approve(request.Hook, request.Agent, ClientProcesses.Of(pipe), pipe, reader, stop);
                 }
-                else await McpServer.RunAsync(reader, first, pipe, host, new McpSession(), version, stop);
+                else await McpServer.RunAsync(reader, first, pipe, host, new McpSession { ClientProcess = ClientProcesses.Of(pipe) }, version, stop);
             }
             catch (Exception)
             {
