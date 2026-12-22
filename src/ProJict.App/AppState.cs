@@ -190,6 +190,9 @@ public sealed partial class AppState : ObservableObject
     /// <summary>Raised when projects are added/removed or renamed/regrouped.</summary>
     public event Action? ProjectListChanged;
 
+    /// <summary>Raised right before a backup takes a project's place, so its open view can make that an undo step.</summary>
+    public event Action<Project>? ProjectReplacing;
+
     /// <summary>Raised when a project was changed outside its open view (quick capture, import), so views rebuild.</summary>
     public event Action<Project>? ProjectReplaced;
 
@@ -308,13 +311,47 @@ public sealed partial class AppState : ObservableObject
     public void AddProject(Project project)
     {
         Workspace.Projects.Add(project);
-        Settings.ProjectOrder.Add(project.Id);
+        if (!Settings.ProjectOrder.Contains(project.Id)) Settings.ProjectOrder.Add(project.Id);
         if (!string.IsNullOrWhiteSpace(project.Group) && !project.IsInbox &&
             !Settings.Groups.Contains(project.Group, StringComparer.OrdinalIgnoreCase))
             Settings.Groups.Add(project.Group);
         MarkSettingsDirty();
-        MarkDirty(project, touch: false);
+        // The list first: what already waits in a project that comes from a backup isn't news to notify about.
         NotifyListChanged();
+        MarkDirty(project, touch: false);
+    }
+
+    /// <summary>
+    /// Restores a project from a backup, in place of the one here (or back, when it isn't here any more) or as a copy.
+    /// Everything as it is now is saved and backed up first. Throws when that can't be done, and nothing has changed then.
+    /// </summary>
+    public RestoredProject RestoreProject(BackedUpProject source, bool asCopy)
+    {
+        SaveNow();
+        if (_dirty.Count > 0) throw new IOException($"What's here now couldn't be saved first. {StatusText}");
+        var restored = ProjectRestore.Restore(Store, Workspace.Projects, source, asCopy, UserName, p => ProjectReplacing?.Invoke(p));
+        _lastBackup = DateTime.Now;
+        if (restored.Kind == RestoreKind.InPlace)
+        {
+            NotifyReplaced(restored.Project);
+            NotifyListChanged();
+        }
+        else
+        {
+            if (restored.Kind == RestoreKind.Copied) MarkAllRead(restored.Project);
+            AddProject(restored.Project);
+        }
+        SaveNow();
+        return restored;
+    }
+
+    /// <summary>A copy's discussions are new ones to ProJict, but not to you.</summary>
+    private void MarkAllRead(Project project)
+    {
+        var discussions = project.Walk().Where(l => l.Item.Comments is { Count: > 0 }).Select(l => l.Item.Id)
+            .Concat(project.Categories.Where(c => c.Comments is { Count: > 0 }).Select(c => c.Id));
+        foreach (var id in discussions) AppSettings.DiscussionsRead[ReadKey(id)] = DateTime.Now;
+        SaveAppSettings();
     }
 
     public void DeleteProject(Project project)

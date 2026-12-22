@@ -715,6 +715,14 @@ public partial class SettingsWindow : Window
 
     private void OpenData_Click(object sender, RoutedEventArgs e) => ShellLauncher.OpenFolder(_state.Store.DataRoot);
 
+    private void Restore_Click(object sender, RoutedEventArgs e)
+    {
+        var before = _state.Settings.Groups.ToList();
+        new RestoreDialog(_state) { Owner = this }.ShowDialog();
+        // A restored project may have brought its group back; Save keeps only the groups listed here.
+        foreach (var group in _state.Settings.Groups.Except(before, StringComparer.OrdinalIgnoreCase)) Groups.Text = $"{Groups.Text.TrimEnd(' ', ',')}, {group}";
+    }
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         if (!int.TryParse(StaleDays.Text, out var stale) || stale < 0)

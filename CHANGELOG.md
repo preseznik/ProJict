@@ -2,6 +2,7 @@
 
 ## 0.1.65
 
+- **Restore a project from a backup.** ProJict has always made backups, but getting something back meant finding the right file yourself. Now **Settings → Data → Restore from a backup…** lists them by date, along with the projects you deleted. Pick one to see its projects, each with its open and done counts and what differs from now: which items come back, go away or change. Then restore a project in place of the one here now, or as a copy beside it. Everything as it is now is backed up first, so a restore can itself be undone. Chat, the wiki and settings aren't restored this way yet.
 - **Fixed: a file ProJict couldn't read could be overwritten.** When a file was damaged (by a crash or a full disk, say), ProJict said it was left untouched, but an unreadable Inbox was replaced by an empty one right away, the workspace's settings by the defaults at the next change, and a project's file by a new project of the same name. The same went, without a word, for this computer's settings, API tokens, connected computers and tools. Now ProJict moves such a file into a `set-aside` folder before it writes one of that name, and tells you at startup about all of them.
 
 ## 0.1.64 (2026-12-05)

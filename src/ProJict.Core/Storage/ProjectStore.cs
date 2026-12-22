@@ -30,6 +30,8 @@ public sealed class ProjectStore
     public string DataRoot { get; }
     public string ProjectsDir => Path.Combine(DataRoot, "projects");
     public string BackupsDir => Path.Combine(DataRoot, "backups");
+    /// <summary>Deleted projects, chat channels and wiki pages, each file's name starting with when.</summary>
+    public string DeletedDir => Path.Combine(BackupsDir, "deleted");
     public string WorkspacePath => Path.Combine(DataRoot, "workspace.json");
     public string AttachmentsDir => Path.Combine(DataRoot, "attachments");
     public string ChatDir => Path.Combine(DataRoot, "chat");
@@ -122,9 +124,8 @@ public sealed class ProjectStore
         if (!_fileNames.Remove(project.Id, out var name)) return;
         var path = Path.Combine(ProjectsDir, name);
         if (!File.Exists(path)) return;
-        var deletedDir = Path.Combine(BackupsDir, "deleted");
-        Directory.CreateDirectory(deletedDir);
-        File.Move(path, Path.Combine(deletedDir, $"{DateTime.Now.ToString(BackupStampFormat, CultureInfo.InvariantCulture)}-{name}"), overwrite: true);
+        Directory.CreateDirectory(DeletedDir);
+        File.Move(path, Path.Combine(DeletedDir, $"{DateTime.Now.ToString(BackupStampFormat, CultureInfo.InvariantCulture)}-{name}"), overwrite: true);
     }
 
     // ───────────── Chat ─────────────
@@ -159,9 +160,8 @@ public sealed class ProjectStore
     {
         var path = Path.Combine(ChatDir, $"{channel.Id}.json");
         if (!File.Exists(path)) return;
-        var deletedDir = Path.Combine(BackupsDir, "deleted");
-        Directory.CreateDirectory(deletedDir);
-        File.Move(path, Path.Combine(deletedDir, $"{DateTime.Now.ToString(BackupStampFormat, CultureInfo.InvariantCulture)}-chat-{channel.Name}-{channel.Id}.json"), overwrite: true);
+        Directory.CreateDirectory(DeletedDir);
+        File.Move(path, Path.Combine(DeletedDir, $"{DateTime.Now.ToString(BackupStampFormat, CultureInfo.InvariantCulture)}-chat-{channel.Name}-{channel.Id}.json"), overwrite: true);
     }
 
     // ───────────── Wiki ─────────────
@@ -196,9 +196,8 @@ public sealed class ProjectStore
     {
         var path = Path.Combine(WikiDir, $"{page.Id}.json");
         if (!File.Exists(path)) return;
-        var deletedDir = Path.Combine(BackupsDir, "deleted");
-        Directory.CreateDirectory(deletedDir);
-        File.Move(path, Path.Combine(deletedDir, $"{DateTime.Now.ToString(BackupStampFormat, CultureInfo.InvariantCulture)}-wiki-{SafeFileName(page.Title)}-{page.Id}.json"), overwrite: true);
+        Directory.CreateDirectory(DeletedDir);
+        File.Move(path, Path.Combine(DeletedDir, $"{DateTime.Now.ToString(BackupStampFormat, CultureInfo.InvariantCulture)}-wiki-{SafeFileName(page.Title)}-{page.Id}.json"), overwrite: true);
     }
 
     public string Backup(DateTime? now = null)
@@ -361,7 +360,8 @@ public sealed class ProjectStore
         return safe.Length == 0 ? "file" : safe;
     }
 
-    private static DateTime? ParseStamp(string name)
+    /// <summary>When a backup was made, or a file deleted, from its name; null for anything else.</summary>
+    internal static DateTime? ParseStamp(string name)
     {
         if (name.Length < BackupStampFormat.Length) return null;
         return DateTime.TryParseExact(name[..BackupStampFormat.Length], BackupStampFormat,

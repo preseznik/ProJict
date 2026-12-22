@@ -667,7 +667,8 @@ public sealed partial class HostService
             timer.Tick += (_, _) =>
             {
                 timer.Stop();
-                if (_state.Projects.Contains(project)) Broadcast(project);
+                // By its id: one deleted and restored from a backup is another object.
+                if (_state.Projects.FirstOrDefault(p => p.Id == project.Id && p.Remote == null) is { } current) Broadcast(current);
             };
             _timers[project.Id] = timer;
         }

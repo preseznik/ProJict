@@ -138,7 +138,9 @@ public sealed class IssueSyncService
             timer.Tick += async (_, _) =>
             {
                 timer.Stop();
-                if (_state.Projects.Contains(project) && GitHubIssues.Pending(project).Count > 0) await SyncAsync(project, manual: false);
+                // By its id: one deleted and restored from a backup is another object.
+                if (_state.Projects.FirstOrDefault(p => p.Id == project.Id && p.Remote == null) is { } current && GitHubIssues.Pending(current).Count > 0)
+                    await SyncAsync(current, manual: false);
             };
             _pushTimers[project.Id] = timer;
         }

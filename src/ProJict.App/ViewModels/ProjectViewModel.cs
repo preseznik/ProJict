@@ -43,6 +43,10 @@ public sealed partial class ProjectViewModel : ObservableObject
         ReloadSideLists();
         RefreshPublish();
         RefreshTests();
+        state.ProjectReplacing += p =>
+        {
+            if (p == Project) Checkpoint();
+        };
         state.ProjectReplaced += p =>
         {
             if (p != Project) return;
