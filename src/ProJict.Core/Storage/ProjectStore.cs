@@ -46,7 +46,11 @@ public sealed class ProjectStore
         if (File.Exists(WorkspacePath))
         {
             try { settings = Json.Deserialize<WorkspaceSettings>(File.ReadAllText(WorkspacePath)) ?? new(); }
-            catch (Exception ex) { _loadErrors.Add($"workspace.json: {ex.Message}"); }
+            catch (Exception ex)
+            {
+                _loadErrors.Add($"workspace.json: {ex.Message}");
+                UnreadFiles.Keep(WorkspacePath, BackupsDir);
+            }
         }
 
         var projects = new List<Project>();
@@ -59,6 +63,7 @@ public sealed class ProjectStore
                 if (_fileNames.ContainsKey(project.Id))
                 {
                     _loadErrors.Add($"{Path.GetFileName(file)}: duplicate project id, skipped");
+                    UnreadFiles.Keep(file, BackupsDir);
                     continue;
                 }
                 _fileNames[project.Id] = Path.GetFileName(file);
@@ -66,8 +71,9 @@ public sealed class ProjectStore
             }
             catch (Exception ex)
             {
-                // Leave the broken file in place untouched; it is never overwritten because its id is unknown.
+                // Leave the broken file in place; a project that needs its name moves it to backups/set-aside first.
                 _loadErrors.Add($"{Path.GetFileName(file)}: {ex.Message}");
+                UnreadFiles.Keep(file, BackupsDir);
             }
         }
 

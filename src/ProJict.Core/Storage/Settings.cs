@@ -177,18 +177,7 @@ public sealed class AppSettings
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ProJict", "settings.json");
 
-    public static AppSettings Load(string? path = null)
-    {
-        path ??= DefaultPath;
-        try
-        {
-            return File.Exists(path) ? Json.Deserialize<AppSettings>(File.ReadAllText(path)) ?? new() : new();
-        }
-        catch
-        {
-            return new();
-        }
-    }
+    public static AppSettings Load(string? path = null) => UnreadFiles.LoadSettings<AppSettings>(path ?? DefaultPath);
 
     public void Save(string? path = null)
     {

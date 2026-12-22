@@ -120,9 +120,11 @@ public partial class App : Application
         var background = HasFlag(e.Args, "--background");
         if (!background) main.Show();
 
-        if (State.Store.LoadErrors.Count > 0)
+        if (State.Store.LoadErrors.Count + UnreadFiles.Settings.Count > 0)
         {
-            var text = "Some files could not be loaded and were left untouched:\n\n" + string.Join("\n", State.Store.LoadErrors);
+            var text = "Some files could not be loaded:\n\n" + string.Join("\n", State.Store.LoadErrors.Concat(UnreadFiles.Settings)) +
+                       $"\n\nProJict keeps them: before it writes a file of the same name, it moves the old one into a {UnreadFiles.FolderName} folder, " +
+                       $"in {State.Store.BackupsDir} (this computer's own settings: in {Path.GetDirectoryName(AppSettings.DefaultPath)}). Earlier copies of your projects, chats and wiki are in the backups folder too.";
             if (background) State.StatusText = text.Replace("\n\n", " ").Replace('\n', ' ');
             else MessageBox.Show(main, text, "ProJict", MessageBoxButton.OK, MessageBoxImage.Warning);
         }

@@ -91,11 +91,7 @@ public sealed class ApiData
 
     public static string DefaultPath => Path.Combine(Path.GetDirectoryName(AppSettings.DefaultPath)!, "api.json");
 
-    public static ApiData Load(string path)
-    {
-        try { return File.Exists(path) ? Json.Deserialize<ApiData>(File.ReadAllText(path)) ?? new() : new(); }
-        catch (Exception) { return new(); }
-    }
+    public static ApiData Load(string path) => UnreadFiles.LoadSettings<ApiData>(path);
 
     public void Save(string path)
     {

@@ -112,11 +112,7 @@ public sealed class ToolData
 
     public static string DefaultPath => Path.Combine(Path.GetDirectoryName(AppSettings.DefaultPath)!, "tools.json");
 
-    public static ToolData Load(string path)
-    {
-        try { return File.Exists(path) ? Json.Deserialize<ToolData>(File.ReadAllText(path)) ?? new() : new(); }
-        catch (Exception) { return new(); }
-    }
+    public static ToolData Load(string path) => UnreadFiles.LoadSettings<ToolData>(path);
 
     public void Save(string path)
     {

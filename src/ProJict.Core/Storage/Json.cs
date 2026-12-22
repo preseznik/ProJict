@@ -58,6 +58,8 @@ public static class AtomicFile
 
     private static void Swap(string tmp, string path)
     {
+        // A file that couldn't be read is moved out of the way, not written over.
+        UnreadFiles.SetAside(path);
         if (File.Exists(path))
         {
             try

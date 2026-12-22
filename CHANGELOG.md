@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.65
+
+- **Fixed: a file ProJict couldn't read could be overwritten.** When a file was damaged (by a crash or a full disk, say), ProJict said it was left untouched, but an unreadable Inbox was replaced by an empty one right away, the workspace's settings by the defaults at the next change, and a project's file by a new project of the same name. The same went, without a word, for this computer's settings, API tokens, connected computers and tools. Now ProJict moves such a file into a `set-aside` folder before it writes one of that name, and tells you at startup about all of them.
+
 ## 0.1.64 (2026-12-05)
 
 - **Verified sender identity in chat.** ProJict now gives new messages from known accounts a stable sender ID and role in the API, so agents can distinguish the workspace owner and other senders from their display names. Older messages remain unverified.

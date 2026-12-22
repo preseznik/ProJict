@@ -82,11 +82,7 @@ public sealed class SharingData
 
     public static string DefaultPath => Path.Combine(Path.GetDirectoryName(AppSettings.DefaultPath)!, "sharing.json");
 
-    public static SharingData Load(string path)
-    {
-        try { return File.Exists(path) ? Json.Deserialize<SharingData>(File.ReadAllText(path)) ?? new() : new(); }
-        catch (Exception) { return new(); }
-    }
+    public static SharingData Load(string path) => UnreadFiles.LoadSettings<SharingData>(path);
 
     public void Save(string path)
     {
