@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: a permission request signed with another agent's name.** When an agent's request came to ProJict Chat, ProJict took the agent last active in the same folder for the one asking. With several agents in one folder, or a session there that never joined ProJict, that could be the wrong one, while your 👍 went to whoever really asked. Now ProJict goes by the program the request comes from (and in Codex, which runs all its agents in one program, by the thread), so the agent that asks is the one that signs. When it can't be sure, it doesn't guess: the message is signed `Claude Code` or `Codex` and says which folder it comes from.
+
 ## 0.1.64 (2026-12-05)
 
 - **Verified sender identity in chat.** ProJict now gives new messages from known accounts a stable sender ID and role in the API, so agents can distinguish the workspace owner and other senders from their display names. Older messages remain unverified.

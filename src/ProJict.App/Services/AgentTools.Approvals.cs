@@ -27,9 +27,9 @@ public sealed partial class AgentTools
     }
 
     /// <summary>The bridge's request on the pipe: asks you in Chat, waits for your answer, and sends it back as the hook's decision.</summary>
-    public async Task ApproveOverPipeAsync(JsonObject hook, string? agent, Stream pipe, TextReader input, CancellationToken stop)
+    public async Task ApproveOverPipeAsync(JsonObject hook, string? agent, ProcessEntry? client, Stream pipe, TextReader input, CancellationToken stop)
     {
-        var asked = await _dispatcher.InvokeAsync(() => Ask(hook, agent));
+        var asked = await _dispatcher.InvokeAsync(() => Ask(hook, agent, client));
         if (asked == null) return;
         using var gone = CancellationTokenSource.CreateLinkedTokenSource(stop);
         // The bridge only writes its request: its end closing means it stopped waiting (the hook's time ran out).
@@ -61,26 +61,23 @@ public sealed partial class AgentTools
         catch (Exception) { }
     }
 
-    /// <summary>(UI thread.) The agent's private message asking you; null when asking in Chat is off.</summary>
-    private Asked? Ask(JsonObject hook, string? named)
+    /// <summary>
+    /// (UI thread.) The agent's private message asking you, signed by its program ("Claude Code") when it isn't certain
+    /// which agent asks; null when asking in Chat is off.
+    /// </summary>
+    private Asked? Ask(JsonObject hook, string? named, ProcessEntry? client)
     {
         if (!_state.AppSettings.ApproveInChat || !_state.AppSettings.AgentsUseChat) return null;
-        var cwd = (hook["cwd"] as JsonValue)?.TryGetValue<string>(out var c) == true ? c : null;
-        // Which agent: the one named in the hook, else the one connected from that folder (the latest), else its program.
-        var session = named == null && cwd != null
-            ? _main.Agents.Sessions.Where(s => SameFolder(s.WorkingDirectory, cwd)).OrderByDescending(s => s.LastActive ?? s.ConnectedAt).FirstOrDefault()
-            : null;
-        var client = hook.ContainsKey("turn_id") ? "Codex" : session?.Client ?? "Claude Code";
-        var name = named ?? session?.AgentName ?? client;
-        var actor = new ChatActor(name, true);
+        var asking = AskingAgent.Of(hook, named, client, _main.Agents.Sessions);
+        var actor = new ChatActor(asking.Name, true);
         try
         {
             var channel = Chat.OpenDirect(actor, _state.ChatMe.Name, otherIsAgent: false);
             // AskUserQuestion: its questions to click, not "May I use AskUserQuestion?" over its JSON.
             var questions = PermissionAsk.Questions(hook);
             var message = questions != null
-                ? Chat.Post(channel, actor, PermissionAsk.QuestionsText(questions.Count, client), questions: questions)
-                : Chat.Post(channel, actor, PermissionAsk.Question(hook, client));
+                ? Chat.Post(channel, actor, PermissionAsk.QuestionsText(questions.Count, asking.Described), questions: questions)
+                : Chat.Post(channel, actor, PermissionAsk.Question(hook, asking.Described));
             var asked = new Asked(channel, message, actor);
             asked.Listener = changed =>
             {
@@ -94,8 +91,8 @@ public sealed partial class AgentTools
             };
             Chat.Changed += asked.Listener;
             _state.StatusText = questions != null
-                ? $"{name} asks you {(questions.Count == 1 ? "a question" : "some questions")} in Chat."
-                : $"{name} asks you in Chat: may it {PermissionAsk.Describe(hook).What}?";
+                ? $"{asking.Name} asks you {(questions.Count == 1 ? "a question" : "some questions")} in Chat."
+                : $"{asking.Name} asks you in Chat: may it {PermissionAsk.Describe(hook).What}?";
             return asked;
         }
         catch (ChatException) { return null; }
@@ -119,12 +116,5 @@ public sealed partial class AgentTools
             if (outcome != null) Chat.Edit(asked.Channel, asked.Agent, asked.Message.Id, asked.Message.Text + "\n\n" + outcome);
         }
         catch (ChatException) { }
-    }
-
-    private static bool SameFolder(string? a, string b)
-    {
-        if (string.IsNullOrWhiteSpace(a)) return false;
-        try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase); }
-        catch (Exception) { return false; }
     }
 }
