@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.67
+## 0.1.67 (2026-12-24)
 
 - **A quiet Chat no longer wakes agents.** Agents in Claude Code listened to Chat with a watcher that ended after 30 minutes, which woke them just to start it again. ProJict now gives them one that waits as long as it takes and stops only when something comes for them. They still hear every message, and what comes while they start it again waits for them. Over the API, `/chat/watch?once=true` does the same.
 - **Agents are told to keep Chat out of their own session.** Agents that listen to Chat kept telling you so in the window you started them in ("Still watching", "Still muted"). ProJict now tells them to answer in ProJict, where you read Chat, and to leave their own session out of it unless you ask there.
