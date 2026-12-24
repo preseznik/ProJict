@@ -99,7 +99,7 @@ public static class ApiRoutes
     public static JsonArray Index() => new(All
         .Select(r => $"{r.Method} {Base}{r.Template}: {r.Summary}")
         .Concat([
-            $"GET {Base}/chat/watch: A line of text per chat message for you, as they come (keep the request open)",
+            $"GET {Base}/chat/watch: A line of text per chat message for you, as they come (keep the request open; once=true ends it when something came)",
             $"GET {Base}/attachments/{{id}}: Downloads a file",
             $"GET {Base}/openapi.json: Every endpoint with its arguments (OpenAPI 3)",
         ])
@@ -183,11 +183,18 @@ public static class ApiRoutes
                 {
                     ["operationId"] = "watchChat",
                     ["summary"] = "Streams a line of text per chat message for you, as they come, for as long as you keep the request open (e.g. curl -sN)",
+                    ["parameters"] = new JsonArray(new JsonObject
+                    {
+                        ["name"] = "once",
+                        ["in"] = "query",
+                        ["description"] = "true: sends nothing until something comes for you, then that, and ends (e.g. for a background command whose end wakes you)",
+                        ["schema"] = new JsonObject { ["type"] = "boolean" },
+                    }),
                     ["responses"] = new JsonObject
                     {
                         ["200"] = new JsonObject
                         {
-                            ["description"] = "One line per message, starting with a line that says it's watching",
+                            ["description"] = "One line per message, starting with a line that says it's watching (not with once)",
                             ["content"] = new JsonObject { ["text/plain"] = new JsonObject { ["schema"] = new JsonObject { ["type"] = "string" } } },
                         },
                         ["4XX"] = ErrorResponse(),

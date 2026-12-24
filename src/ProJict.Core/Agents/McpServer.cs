@@ -28,6 +28,8 @@ public sealed class McpSession
     public ProcessEntry? ClientProcess { get; init; }
     /// <summary>The Codex thread it is, which its tool calls say; null for other clients.</summary>
     public string? Thread { get; set; }
+    /// <summary>It runs in Codex, which runs commands in PowerShell (<see cref="BridgeCommand"/>).</summary>
+    public bool IsCodex => Client.StartsWith("Codex", StringComparison.OrdinalIgnoreCase);
     /// <summary>Connected through the old bridge (ProJict.exe --mcp), which an update of ProJict closes, not ProJictBridge.exe.</summary>
     public bool OldBridge { get; set; }
     /// <summary>Items this agent has checked out (claimed) in this session.</summary>
@@ -195,6 +197,13 @@ public static class McpServer
                    name.Trim().Length > 0 ? name.Trim() : null;
         }
         catch (JsonException) { return null; }
+    }
+
+    /// <summary>Whether the watcher stops once something came (its "once", #23fec88f), instead of going on.</summary>
+    public static bool WatchOnce(string line)
+    {
+        try { return JsonNode.Parse(line.TrimStart('\uFEFF')) is JsonObject hello && hello["once"] is JsonValue once && once.TryGetValue<int>(out var yes) && yes == 1; }
+        catch (JsonException) { return false; }
     }
 
     /// <summary>The protocol of the bridge a chat watcher's first line comes from (its "bridge"), 0 for an older one.</summary>

@@ -8,16 +8,17 @@ namespace ProJict.Bridge;
 
 /// <summary>
 /// What the bridge was asked: <c>--mcp</c> or <c>--watch-chat --as Ada</c>, which data folder's ProJict (<c>--data</c>,
-/// else the one ProJict remembers), and whether it may start ProJict when it isn't running (not with <c>--no-launch</c>).
+/// else the one ProJict remembers), whether it may start ProJict when it isn't running (not with <c>--no-launch</c>), and
+/// whether a watcher stops once something came (<c>--once</c>).
 /// </summary>
-internal sealed record Options(bool Watch, string? Agent, string DataRoot, string? DataArgument, bool Launch)
+internal sealed record Options(bool Watch, string? Agent, string DataRoot, string? DataArgument, bool Launch, bool Once)
 {
     public static Options From(string[] args)
     {
         string? Value(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
         var data = Value("--data");
         var root = Path.GetFullPath(data ?? RememberedDataRoot() ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ProJict"));
-        return new Options(args.Contains("--watch-chat"), Value("--as"), root, data != null ? root : null, !args.Contains("--no-launch"));
+        return new Options(args.Contains("--watch-chat"), Value("--as"), root, data != null ? root : null, !args.Contains("--no-launch"), args.Contains("--once"));
     }
 
     /// <summary>ProJict's own folder under AppData: its settings, and this bridge's copy.</summary>

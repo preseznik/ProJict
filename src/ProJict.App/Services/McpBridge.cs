@@ -11,7 +11,8 @@ namespace ProJict.App.Services;
 /// <summary>
 /// <c>ProJict.exe --mcp</c>: the command an MCP client (Claude Code, Claude Desktop, …) starts. It relays the client's
 /// stdin/stdout to the running ProJict over its agent pipe, starting ProJict in the tray first if it isn't running.
-/// <c>ProJict.exe --watch-chat --as Ada</c> instead prints a line per chat message for that agent until stopped.
+/// <c>ProJict.exe --watch-chat --as Ada</c> instead prints a line per chat message for that agent until stopped (with
+/// <c>--once</c>, until something came).
 /// </summary>
 public static class McpBridge
 {
@@ -37,15 +38,16 @@ public static class McpBridge
     }
 
     /// <summary>A chat watcher: asks ProJict for the agent's chat messages and prints them, a line each, until either side stops.</summary>
-    public static async Task<int> WatchAsync(string dataRoot, bool launch, string? dataArgument, string? agent)
+    public static async Task<int> WatchAsync(string dataRoot, bool launch, string? dataArgument, string? agent, bool once)
     {
         if (string.IsNullOrWhiteSpace(agent)) return Fail("Say whose chat to watch: ProJict.exe --watch-chat --as <agent name>.");
         var (pipe, problem) = await OpenAsync(dataRoot, launch, dataArgument);
         if (pipe == null) return Fail(problem!);
         await using (pipe)
         {
-            var hello = new JsonObject { [McpServer.WatchHelloKey] = 1, ["as"] = agent.Trim() }.ToJsonString() + "\n";
-            await pipe.WriteAsync(Encoding.UTF8.GetBytes(hello));
+            var hello = new JsonObject { [McpServer.WatchHelloKey] = 1, ["as"] = agent.Trim() };
+            if (once) hello["once"] = 1;
+            await pipe.WriteAsync(Encoding.UTF8.GetBytes(hello.ToJsonString() + "\n"));
             await pipe.FlushAsync();
             await using var stdout = Console.OpenStandardOutput();
             await pipe.CopyToAsync(stdout);

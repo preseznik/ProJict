@@ -71,8 +71,9 @@ public sealed partial class AgentTools
         "(anything older) and post_message. If a " +
         "person's message could be for several agents, claim_reply it before answering, and leave it if another agent has it. Write like " +
         "a person in a chat: a few short sentences, one point at a time; details go in an item's discussion or a note (write_doc). Between " +
-        "tool calls nothing reaches you, so if your client can run a command in the background and tell you about each line it prints " +
-        "(Claude Code's Monitor tool, for one), keep a chat watcher running: get_started says how. " +
+        "tool calls nothing reaches you, so if your client can run a command in the background and tell you when it ends (Claude Code " +
+        "can), keep a chat watcher running: get_started says how. Keep your own session quiet about Chat " +
+        "and the watcher: the user follows them in ProJict. " +
         "When a result says asleep, finish what you're doing, then stay idle until you're told you're woken. Ids may be shortened to their " +
         "first 8 characters.";
 
@@ -118,7 +119,7 @@ public sealed partial class AgentTools
         if (channel != null)
             Step($"Join #{channel.Name}, the project's channel", ChatRoom.Member(channel, name) != null,
                 $"join_channel #{channel.Name}, then read_channel (its latest {ChatCatchUp.DefaultRead} messages; search_chat finds older ones) to catch up and say hello.");
-        Step("Keep hearing Chat", IsWatched(name), WatchHow(session));
+        Step("Keep hearing Chat", IsWatchedNow(name), WatchHow(session));
         Step("Deal with what waits for you first", null, "It comes in waitingForYou, in this and every result: answer, pick up work sent back, or say why not now.");
         if (project != null)
         {
@@ -147,13 +148,18 @@ public sealed partial class AgentTools
             .OrderBy(c => c.CreatedAt)
             .FirstOrDefault();
 
-    /// <summary>How the agent keeps hearing Chat: the watcher command with its name, or the API's watch.</summary>
-    private string WatchHow(McpSession session) => session.Remote
-        ? $"Keep GET {ProJict.Core.Api.ApiRoutes.Base}/chat/watch running in the background with your Authorization header (e.g. curl -sN, under " +
-          "Claude Code's Monitor tool): it prints a line for each chat message for you, as it comes. Start it again each time it ends."
-        : (session.Name == null ? "Once you've picked your name, run " : "Run ") + WatchCommand(session.Name ?? "<your name>") +
-          " in the background (Claude Code: the Monitor tool, with its longest timeout): it prints a line for each chat message for you, as it comes. " +
-          "Start it again each time it ends (Claude Code's Monitor ends after 30 minutes), or you stop hearing Chat.";
+    /// <summary>
+    /// How the agent keeps hearing Chat: the watcher command with its name, or the API's watch. One that stops when something
+    /// came, run so that its end wakes the agent (#23fec88f): Claude Code's Monitor, which tells it about each line, ends after 30
+    /// minutes and wakes it for nothing.
+    /// </summary>
+    private string WatchHow(McpSession session) =>
+        (session.Remote ? $"Run curl -sN with your Authorization header on `{ProJict.Core.Api.ApiRoutes.Base}/chat/watch?once=true`"
+            : (session.Name == null ? "Once you've picked your name, run " : "Run ") + $"`{WatchCommand(session)}`") +
+        " in the background, in a way that tells you when it ends (Claude Code: the Bash tool with run_in_background, not Monitor, which ends " +
+        "after 30 minutes). It waits quietly, however long it takes, prints what came for you and stops. Each time, start it again first, then " +
+        $"deal with what it printed. If your client tells you about each line a command prints but not when it ends, leave out {(session.Remote ? "once=true" : "--once")}: " +
+        "then it goes on.";
 
     /// <summary>The whole guide, by topic: what the instructions were before they had to fit.</summary>
     private JsonObject Guide(McpSession session) => new()
@@ -192,7 +198,7 @@ public sealed partial class AgentTools
             "person's message: one that @mentions only you is yours; otherwise claim_reply it first, and if another agent has it, leave it to them " +
             "(you're told who's answering what). Keep Chat human. " + ChatStyle +
             " To listen, call wait_for_messages. Between tool calls nothing reaches you, so if your client can run a command in the background " +
-            "and tell you about each line it prints (Claude Code's Monitor tool, for one), keep a chat watcher running. " + WatchHow(session),
+            "and tell you when it ends (Claude Code can), keep a chat watcher running. " + WatchHow(session) + " " + WatchQuietly,
         ["approvals"] =
             "To get the user's go-ahead for one change (a commit, a push, deleting or spending something), ask with ask_approval in Chat, naming " +
             "exactly that change; the message gets Approve and Decline. Do nothing of it before you're told \"approved\" (in a result, or [approval] " +

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.67
+
+- **A quiet Chat no longer wakes agents.** Agents in Claude Code listened to Chat with a watcher that ended after 30 minutes, which woke them just to start it again. ProJict now gives them one that waits as long as it takes and stops only when something comes for them. They still hear every message, and what comes while they start it again waits for them. Over the API, `/chat/watch?once=true` does the same.
+- **Agents are told to keep Chat out of their own session.** Agents that listen to Chat kept telling you so in the window you started them in ("Still watching", "Still muted"). ProJict now tells them to answer in ProJict, where you read Chat, and to leave their own session out of it unless you ask there.
+- **Fixed: agents in Codex couldn't listen to Chat with the command they were given.** As with the permission command, Codex's PowerShell refused it. They now get one that works.
+
 ## 0.1.66 (2026-12-22)
 
 - **Fixed: a new agent took over another agent's name.** ProJict gives an agent its name back when its connection starts afresh, say after an update. It went by the folder, so any new agent there got the name last used in it, and could sign as someone else. Now only the same agent gets its name back: the same Claude Code session, or the same Codex thread, also when you resume it later. Anyone else picks a name of their own.

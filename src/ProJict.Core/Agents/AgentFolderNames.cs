@@ -44,7 +44,7 @@ public static class AgentFolderNames
     {
         if (string.IsNullOrWhiteSpace(session.WorkingDirectory)) return null;
         var agent = session.Thread is { } thread ? $"thread {thread}"
-            : session.Client.StartsWith("Codex", StringComparison.OrdinalIgnoreCase) ? null
+            : session.IsCodex ? null
             : session.ClientProcess is { } process ? $"process {process.Id} {process.Started.Ticks}" : null;
         return agent == null ? null : $"{Key(session.Client, session.WorkingDirectory)}|{agent}";
     }

@@ -7,13 +7,14 @@ using ProJict.Core.Model;
 namespace ProJict.App.Services;
 
 /// <summary>
-/// Chat watchers: one line per chat message waiting for an agent, as they come, for clients that can run a command in
-/// the background and tell the agent about each line it prints (Claude Code's Monitor tool, for one). So an agent hears
-/// Chat while it's idle or busy with other things. Its other news comes the same way: ship requests and your decision on
-/// its plan, your comments on its work, and work you sent back. Agents on this computer start
-/// <c>ProJict.exe --watch-chat --as Ada</c>; API tokens GET /api/v1/chat/watch. What a watcher prints counts as told, so
-/// waitingForYou doesn't repeat it (and the other way round). When several watchers run for one agent (one left over from
-/// an earlier session, say), each prints every line, so none takes some for itself.
+/// Chat watchers: one line per chat message waiting for an agent, for clients that can run a command in the background and
+/// tell the agent when it ends, or about each line it prints. So an agent hears Chat while it's idle or busy with other
+/// things. Its other news comes the same way: ship requests and your decision on its plan, your comments on its work, and
+/// work you sent back. Agents on this computer start <c>ProJictBridge.exe --watch-chat --as Ada --once</c>, which waits
+/// however long it takes, prints what came and stops (#23fec88f); without <c>--once</c> it goes on, a line at a time. API
+/// tokens GET /api/v1/chat/watch, with once=true for the same. What a watcher prints counts as told, so waitingForYou
+/// doesn't repeat it (and the other way round). When several watchers run for one agent (one left over from an earlier
+/// session, say), each prints every line, so none takes some for itself.
 /// </summary>
 public sealed partial class AgentTools
 {
@@ -23,8 +24,12 @@ public sealed partial class AgentTools
     private static readonly TimeSpan WatchRecheck = TimeSpan.FromSeconds(30);
 
     private readonly Dictionary<string, int> _watchers = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>When an agent's last watcher stopped (Claude Code's Monitor ends after 30 minutes): it's told to start it again.</summary>
+    /// <summary>When an agent's last watcher stopped: it's told to start it again.</summary>
     private readonly Dictionary<string, DateTime> _watchStopped = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>When an agent's watcher stopped because it had something for it (<c>--once</c>).</summary>
+    private readonly Dictionary<string, DateTime> _handedOver = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>So long after that the agent counts as hearing Chat: it was just woken, and starts its watcher again.</summary>
+    private static readonly TimeSpan HandOver = TimeSpan.FromMinutes(2);
 
     /// <summary>How long lines stay in an agent's feed for its watchers that haven't printed them yet.</summary>
     private static readonly TimeSpan FeedKeptFor = TimeSpan.FromMinutes(10);
@@ -74,14 +79,50 @@ public sealed partial class AgentTools
         lock (feed) return ([.. feed.Lines.Where(l => l.Number >= from).Select(l => l.Line)], feed.Next);
     }
 
-    /// <summary>Whether a chat watcher runs for the agent now.</summary>
+    /// <summary>Whether a chat watcher runs for the agent, or just woke it with something (it's about to start it again).</summary>
     public bool IsWatched(string agent)
+    {
+        lock (_watchers) return _watchers.ContainsKey(agent) || (_handedOver.TryGetValue(agent, out var at) && DateTime.Now - at < HandOver);
+    }
+
+    /// <summary>Whether one runs this moment.</summary>
+    private bool IsWatchedNow(string agent)
     {
         lock (_watchers) return _watchers.ContainsKey(agent);
     }
 
-    /// <summary>The command an agent on this computer runs to watch Chat (with the data folder when it isn't the usual one, as for --mcp).</summary>
-    public string WatchCommand(string agent) => $"\"{BridgeInstaller.Command}\" --watch-chat --as \"{agent}\"{DataArgument}";
+    /// <summary>Who hears Chat changed: shown here, and connected ProJicts can call them or not (#546dab2b).</summary>
+    private async Task ShowWhoHearsAsync()
+    {
+        if (_dispatcher.HasShutdownStarted) return;
+        await _dispatcher.InvokeAsync(() =>
+        {
+            _main.Agents.Renamed();
+            _main.Host.SendPresence();
+            _main.Guest.SendPresence();
+        });
+    }
+
+    /// <summary>
+    /// The command an agent on this computer runs to watch Chat, as its client's shell takes it (with the data folder when
+    /// it isn't the usual one, as for --mcp).
+    /// </summary>
+    private string WatchCommand(McpSession session) =>
+        BridgeCommand.WatchChat(BridgeInstaller.Command, session.Name ?? "<your name>", OtherDataRoot, session.IsCodex);
+
+    /// <summary>
+    /// Whatever wakes an agent makes it write something in its own session, so agents filled it with "still watching"
+    /// (#c0f7d6ec). The user reads Chat in ProJict.
+    /// </summary>
+    private const string WatchQuietly =
+        "Keep your own session (the window you run in) quiet about it, because the user follows Chat in ProJict: don't report there what " +
+        "the watcher prints, that it runs, ended or was started again, or that nothing came. When it wakes you, start it again, do what's " +
+        "needed in ProJict, and end your turn without a word if you can. Talk about Chat there only when the user asks you there.";
+
+    /// <summary>The last line of a watcher that stops because something came.</summary>
+    private const string HandedOverLine =
+        "[ProJict] That's what came, so this watcher has stopped. Start it again first (the same command), so you keep hearing Chat; then do what's " +
+        "needed in ProJict, and keep your own session quiet about it.";
 
     /// <summary>
     /// The PermissionRequest hook's command in Claude Code, so agents ask you in Chat (#54ef1c15); null without the bridge
@@ -92,9 +133,7 @@ public sealed partial class AgentTools
     /// <summary>The same for Codex, which runs its hooks in PowerShell (#5c80e04e).</summary>
     public string? CodexHookCommand => HookCommand(codex: true);
 
-    private string? HookCommand(bool codex) => BridgeInstaller.BridgePath is { } bridge ? PermissionAsk.HookCommand(bridge, OtherDataRoot, codex) : null;
-
-    private string DataArgument => OtherDataRoot is { } root ? $" --data \"{root}\"" : "";
+    private string? HookCommand(bool codex) => BridgeInstaller.BridgePath is { } bridge ? BridgeCommand.PermissionHook(bridge, OtherDataRoot, codex) : null;
 
     /// <summary>The data folder for the bridge, when it isn't the one ProJict remembers.</summary>
     private string? OtherDataRoot
@@ -107,17 +146,20 @@ public sealed partial class AgentTools
     }
 
     /// <summary>
-    /// Writes a line per chat message for the agent as they come (a first line says it's watching), until stopped or
-    /// writing fails because the other end went away.
+    /// Writes a line per chat message for the agent as they come, until stopped or writing fails because the other end went
+    /// away. A first line says it's watching, but not when an agent on this computer starts its watcher again: each line
+    /// wakes the agent, and Claude Code's Monitor ends every 30 minutes. With <paramref name="once"/> it writes nothing until
+    /// something came, and is done after that (#23fec88f).
     /// </summary>
-    public async Task WatchChatAsync(McpSession identity, Func<string, Task> write, CancellationToken stop)
+    public async Task WatchChatAsync(McpSession identity, Func<string, Task> write, CancellationToken stop, bool once = false)
     {
         var agent = identity.AgentName;
         // An agent you disconnected (#7559d088): its watcher is turned away until it connects again later. A bridge that
-        // knows how stops on the line; an older one would print it on every retry, so it's just turned away.
+        // knows how stops on the line (as does one that stops anyway); an older one would print it on every retry, so it's
+        // just turned away.
         if (CutOffAt(agent) != null)
         {
-            if (identity.BridgeProtocol >= McpServer.DisconnectProtocol) await write(CutOffWatchLine);
+            if (once || identity.BridgeProtocol >= McpServer.DisconnectProtocol) await write(CutOffWatchLine);
             return;
         }
         var startedAt = DateTime.Now;
@@ -125,27 +167,26 @@ public sealed partial class AgentTools
         Recall(identity);
         WatchFeed feed;
         int watching;
+        bool again;
+        var handedOver = false;
         // Counted and fed together, so a watcher stopping meanwhile can't take the feed away from under it.
         lock (_watchers)
         {
             watching = _watchers[agent] = _watchers.GetValueOrDefault(agent) + 1;
-            _watchStopped.Remove(agent);
+            again = _watchStopped.Remove(agent) && !identity.Remote;
+            _handedOver.Remove(agent);
             feed = FeedOf(agent);
         }
         long next;
         lock (feed) next = feed.Next;
-        await _dispatcher.InvokeAsync(() =>
-        {
-            _main.Agents.Renamed();
-            // It hears Chat now: connected ProJicts can call it (#546dab2b).
-            _main.Host.SendPresence();
-            _main.Guest.SendPresence();
-        });
+        await ShowWhoHearsAsync();
         try
         {
-            await write($"Watching ProJict Chat for {agent}: a line for each message for you (reply with post_message, the line says where), " +
-                        "and for ship requests, your ship plan's approval, comments on your work and work sent back.");
-            if (watching > 1)
+            if (!again && !once)
+                await write($"Watching ProJict Chat for {agent}: a line for each message for you (reply with post_message, the line says where), " +
+                            "and for ship requests, your ship plan's approval, comments on your work and work sent back. " +
+                            "Keep your own session quiet about it: the user follows Chat in ProJict.");
+            if (watching > 1 && !once)
                 Publish(feed, [$"[ProJict] {watching} chat watchers run for {agent} now; each prints every line. If one is left over from an earlier " +
                                "session, stop it (you'd hear things twice)."]);
             var saidOff = false;
@@ -179,7 +220,8 @@ public sealed partial class AgentTools
                     if (IsAsleep) return found;
                     if (!_state.AppSettings.AgentsUseChat)
                     {
-                        if (!saidOff) found.Add("Chat is off for AI agents (the user's Settings › AI agents); still watching in case it comes back on.");
+                        // One that stops at its first line would say it at every start: it waits instead.
+                        if (!saidOff && !once) found.Add("Chat is off for AI agents (the user's Settings › AI agents); still watching in case it comes back on.");
                         saidOff = true;
                     }
                     else
@@ -212,6 +254,12 @@ public sealed partial class AgentTools
                         await write(CutOffWatchLine);
                         return;
                     }
+                    if (once && mine.Count > 0)
+                    {
+                        handedOver = true;
+                        await write(HandedOverLine);
+                        return;
+                    }
                     if (mine.Count == 0) await Task.WhenAny(changed.Task, fed, Task.Delay(WatchRecheck, stop));
                 }
                 finally
@@ -235,15 +283,18 @@ public sealed partial class AgentTools
                 {
                     _watchers.Remove(agent);
                     _watchStopped[agent] = DateTime.Now;
+                    if (handedOver) _handedOver[agent] = DateTime.Now;
                     lock (_feeds) _feeds.Remove(agent);
                 }
-            if (!_dispatcher.HasShutdownStarted)
-                await _dispatcher.InvokeAsync(() =>
-                {
-                    _main.Agents.Renamed();
-                    _main.Host.SendPresence();
-                    _main.Guest.SendPresence();
-                });
+            await ShowWhoHearsAsync();
+            if (handedOver) _ = ShowAfterHandOver();
+        }
+
+        // Unless it started its watcher again, it doesn't count as hearing Chat from then on.
+        async Task ShowAfterHandOver()
+        {
+            await Task.Delay(HandOver + TimeSpan.FromSeconds(1), CancellationToken.None);
+            await ShowWhoHearsAsync();
         }
     }
 
@@ -303,9 +354,9 @@ public sealed partial class AgentTools
 
     /// <summary>
     /// A watcher on the agent pipe: lines go back down the pipe until the watcher closes its end. <paramref name="bridge"/>
-    /// is its bridge's protocol (0 for an older one).
+    /// is its bridge's protocol (0 for an older one); with <paramref name="once"/> it ends when something came.
     /// </summary>
-    public async Task WatchOverPipeAsync(string agent, int bridge, Stream pipe, TextReader input, CancellationToken stop)
+    public async Task WatchOverPipeAsync(string agent, int bridge, bool once, Stream pipe, TextReader input, CancellationToken stop)
     {
         using var gone = CancellationTokenSource.CreateLinkedTokenSource(stop);
         // The watcher never writes: its end closing is how we hear it stopped.
@@ -319,7 +370,7 @@ public sealed partial class AgentTools
         {
             await pipe.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"), gone.Token);
             await pipe.FlushAsync(gone.Token);
-        }, gone.Token);
+        }, gone.Token, once);
         await Task.WhenAny(closed, watching);
         gone.Cancel();
         try { await watching; }
@@ -351,8 +402,10 @@ public sealed partial class AgentTools
     /// The agent hears Chat on its own: a watcher runs for it, or it's waiting for messages. Otherwise it reads what came
     /// only when it next does something.
     /// </summary>
-    public bool HearsChat(string agent) =>
-        IsWatched(agent) || _main.Agents.Sessions.Any(s => s.Listening && string.Equals(s.AgentName, agent, StringComparison.OrdinalIgnoreCase));
+    public bool HearsChat(string agent) => IsWatched(agent) || IsWaiting(agent);
+
+    private bool IsWaiting(string agent) =>
+        _main.Agents.Sessions.Any(s => s.Listening && string.Equals(s.AgentName, agent, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Keeping an agent hearing Chat: its watcher stopped (at most once per stop), else the tip on its first call. Only for
@@ -360,14 +413,13 @@ public sealed partial class AgentTools
     /// </summary>
     private IEnumerable<(string Key, string Line)> ListenLines(McpSession session)
     {
-        if (session.Name == null || HearsChat(session.AgentName)) yield break;
+        if (session.Name == null || IsWatchedNow(session.AgentName) || IsWaiting(session.AgentName)) yield break;
         DateTime? stopped;
         lock (_watchers) stopped = _watchStopped.TryGetValue(session.AgentName, out var at) ? at : null;
         if (stopped is { } when)
             yield return ($"watchstopped:{when.Ticks}",
-                $"Your chat watcher stopped at {when.ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture)}, so you don't hear Chat now: " +
-                (session.Remote ? $"keep GET {ProJict.Core.Api.ApiRoutes.Base}/chat/watch running in the background again" : $"run {WatchCommand(session.AgentName)} in the background again") +
-                ". Start it again each time it ends (Claude Code's Monitor ends after 30 minutes), so you keep answering when you're written to.");
+                $"Your chat watcher stopped at {when.ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture)}, so you don't hear Chat now. Start it " +
+                $"again, and don't report that in your own session. {WatchHow(session)}");
         else if (WatchTip(session) is { } tip)
             yield return ("tip:watch-chat:given", tip);
     }
@@ -375,13 +427,7 @@ public sealed partial class AgentTools
     /// <summary>Once per session, with its first call or chat news: how to keep hearing Chat (unless a watcher already runs for it).</summary>
     private string? WatchTip(McpSession session)
     {
-        if (IsWatched(session.AgentName) || !session.Noticed.Add("tip:watch-chat")) return null;
-        return session.Remote
-            ? $"To hear Chat while you're idle or busy, keep GET {ProJict.Core.Api.ApiRoutes.Base}/chat/watch running in the background if your client can " +
-              "(e.g. curl -sN with your Authorization header, under Claude Code's Monitor tool): it prints a line per message for you."
-            : $"To hear Chat while you're idle or busy, run {WatchCommand(session.AgentName)} in the background if your client can tell you about each " +
-              "line a command prints (e.g. Claude Code's Monitor tool): it prints a line per message for you. Start it again each time it ends " +
-              "(Claude Code's Monitor ends after 30 minutes), or you stop hearing Chat." +
-              (session.Name == null ? " Pick your name with set_name first, and use it there." : "");
+        if (IsWatchedNow(session.AgentName) || !session.Noticed.Add("tip:watch-chat")) return null;
+        return $"Keep hearing Chat while you're idle or busy, if your client can do this. {WatchHow(session)} {WatchQuietly}";
     }
 }

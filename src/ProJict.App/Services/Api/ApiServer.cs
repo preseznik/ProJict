@@ -577,7 +577,8 @@ public sealed class ApiServer
 
     /// <summary>
     /// GET /chat/watch: a line of text per chat message for the token, as they come, for as long as the client keeps
-    /// the request open (curl -sN under a client that tells its agent about each line).
+    /// the request open; with once=true it ends when something came (#23fec88f), for clients that tell their agent when a
+    /// command such as curl -sN ends.
     /// </summary>
     private async Task WatchAsync(HttpContext context, ApiToken token)
     {
@@ -588,14 +589,17 @@ public sealed class ApiServer
         // Ends when the client goes away, or the token is frozen, renewed or revoked.
         using var watch = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
         var stop = watch.Token;
+        var once = context.Request.Query["once"].ToString() is "true" or "1";
         lock (_lock) _watches.Add((token, watch));
         try
         {
+            // It may be long before anything comes: the client knows meanwhile that it's connected.
+            await response.Body.FlushAsync(stop);
             await _tools.WatchChatAsync(NewSession(token), async line =>
             {
                 await response.WriteAsync(line + "\n", stop);
                 await response.Body.FlushAsync(stop);
-            }, stop);
+            }, stop, once);
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
         {

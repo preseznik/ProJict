@@ -1,7 +1,8 @@
 using ProJict.Bridge;
 
 // ProJictBridge.exe --mcp [--data <folder>] [--no-launch]: an AI agent's MCP client starts it to reach ProJict.
-// ProJictBridge.exe --watch-chat --as <agent> [...]: prints a line per chat message for that agent.
+// ProJictBridge.exe --watch-chat --as <agent> [--once] [...]: prints a line per chat message for that agent; with --once
+// it waits without a word, prints what came and stops.
 // ProJictBridge.exe --permission-hook [--as <agent>] [--wait <seconds>]: Claude Code's or Codex's PermissionRequest hook,
 // so you approve an agent's request in ProJict Chat.
 // ProJict keeps a copy of it outside its install folder, so updating ProJict doesn't close it; when ProJict restarts it

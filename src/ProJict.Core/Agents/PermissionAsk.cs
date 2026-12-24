@@ -19,17 +19,6 @@ public static class PermissionAsk
     public const int HookTimeoutSeconds = 300;
     private const int MostShown = 900;
 
-    /// <summary>
-    /// The hook's command, with the data folder when it isn't the usual one. Claude Code runs it in bash, where the quoted
-    /// path is enough. Codex runs it in PowerShell (#5c80e04e), where a line that starts with a quote is a text rather than
-    /// a command unless &amp; comes first, and where $ and ` mean something inside the quotes.
-    /// </summary>
-    public static string HookCommand(string bridge, string? dataRoot, bool codex)
-    {
-        string Quoted(string path) => $"\"{(codex ? path.Replace("`", "``").Replace("$", "`$") : path)}\"";
-        return $"{(codex ? "& " : "")}{Quoted(bridge)} --permission-hook{(dataRoot != null ? $" --data {Quoted(dataRoot)}" : "")}";
-    }
-
     /// <summary>The request in the bridge's first line, or null when it's something else.</summary>
     public static (JsonObject Hook, string? Agent)? Request(string line)
     {

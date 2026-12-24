@@ -164,7 +164,7 @@ public partial class App : Application
             try
             {
                 code = watch
-                    ? await McpBridge.WatchAsync(dataRoot, launch, dataArg != null ? dataRoot : null, ArgValue(args, "--as"))
+                    ? await McpBridge.WatchAsync(dataRoot, launch, dataArg != null ? dataRoot : null, ArgValue(args, "--as"), HasFlag(args, "--once"))
                     : await McpBridge.RunAsync(dataRoot, launch, dataArg != null ? dataRoot : null);
             }
             catch (Exception) { code = 1; }
