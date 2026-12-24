@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.68
+
+- **Your phone joins Tailscale without signing in.** Paste a Tailscale API access token in Settings › API's Tailscale section, and each new pairing code for your phone also carries a one-time Tailscale key: single use, approved already, and good for 10 minutes. ProJict on your phone joins your Tailscale with it, without signing in. The token is kept protected on this computer and only ever sent to Tailscale's API. Without one, or when it has expired, the code says so and the phone signs in itself.
+
 ## 0.1.67 (2026-12-24)
 
 - **A quiet Chat no longer wakes agents.** Agents in Claude Code listened to Chat with a watcher that ended after 30 minutes, which woke them just to start it again. ProJict now gives them one that waits as long as it takes and stops only when something comes for them. They still hear every message, and what comes while they start it again waits for them. Over the API, `/chat/watch?once=true` does the same.

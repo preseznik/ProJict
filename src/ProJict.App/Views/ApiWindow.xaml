@@ -60,6 +60,20 @@
                         </StackPanel>
                         <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Margin="2,6,0,0"
                                    Text="ProJict joins your Tailscale itself: no Tailscale app on this computer, and only your own devices on your Tailscale can reach it there, each still with a token. Your phone needs Tailscale too, signed in to the same account (the app, until ProJict on your phone has it built in). Tailscale is free for personal use." />
+                        <!-- The phone joins without signing in (#3130ba7d): a Tailscale API access token makes one-time keys for pairing codes -->
+                        <StackPanel x:Name="TailscaleTokenPanel" Margin="0,10,0,0" Visibility="{Binding TailscaleOn, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Your phone joins without signing in" FontWeight="SemiBold" />
+                            <TextBlock x:Name="TailscaleTokenText" Text="{Binding TailscaleTokenText}" Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Margin="2,4,0,0" />
+                            <DockPanel Margin="0,6,0,0" Visibility="{Binding HasTailscaleApiToken, Converter={StaticResource InvBoolToVis}}">
+                                <Button x:Name="KeepTailscaleToken" DockPanel.Dock="Right" Content="Keep it" Margin="8,0,0,0" Click="KeepTailscaleToken_Click" />
+                                <PasswordBox x:Name="TailscaleToken" AutomationProperties.Name="Tailscale API access token" />
+                            </DockPanel>
+                            <Button x:Name="ForgetTailscaleToken" Content="Forget the token" HorizontalAlignment="Left" Margin="0,6,0,0" Command="{Binding ForgetTailscaleTokenCommand}"
+                                    ToolTip="New pairing codes carry no Tailscale key; the phone signs in to Tailscale itself"
+                                    Visibility="{Binding HasTailscaleApiToken, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Text="{Binding TailscaleTokenError}" Foreground="{DynamicResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" Margin="2,4,0,0"
+                                       Visibility="{Binding TailscaleTokenError, Converter={StaticResource EmptyToVis}}" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
