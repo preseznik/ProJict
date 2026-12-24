@@ -1,8 +1,10 @@
 # Changelog
 
-## 0.1.68
+## 0.1.68 (2026-12-24)
 
-- **Your phone joins Tailscale without signing in.** Paste a Tailscale API access token in Settings › API's Tailscale section, and each new pairing code for your phone also carries a one-time Tailscale key: single use, approved already, and good for 10 minutes. ProJict on your phone joins your Tailscale with it, without signing in. The token is kept protected on this computer and only ever sent to Tailscale's API. Without one, or when it has expired, the code says so and the phone signs in itself.
+- **Your phone joins Tailscale without signing in.** Paste a Tailscale API access token in Settings › API's Tailscale section, and each new pairing code for your phone also carries a one-time Tailscale key: single use, approved already, and good for 10 minutes. ProJict on your phone joins your Tailscale with it, without signing in. The token is kept protected on this computer and only ever sent to Tailscale's API. Without one, or when it has expired, the code says so and the phone signs in itself. Needs ProJict for Android 0.2.6.
+- **Approve with your PIN from your phone.** When an agent asks for something that can't be taken back (publishing a release, say), ProJict for Android 0.2.6 asks if you're sure and for this computer's PIN, in Waiting and in Chat. Before, the phone had no way to give the PIN, so ProJict refused the approval. The PIN is checked here, and isn't kept on the phone.
+- **Screenshots work in ProJict for Android.** From 0.2.6 they're blocked only while the app scans a pairing code or asks for your PIN.
 
 ## 0.1.67 (2026-12-24)
 
