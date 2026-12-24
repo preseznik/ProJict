@@ -318,6 +318,7 @@ public sealed partial class AgentTools
             json["approval"] = new JsonObject
             {
                 ["asks"] = m.Approval,
+                ["pin"] = m.WithPin ? true : null,
                 ["decision"] = m.Decision is { } d ? new JsonObject { ["by"] = d.By, ["approved"] = d.Approved, ["at"] = d.At } : null,
             };
         if (m.Reactions is { Count: > 0 } reactions)

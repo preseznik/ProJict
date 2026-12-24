@@ -79,7 +79,7 @@ public static class Tailscale
         {
             using var document = JsonDocument.Parse(json ?? "");
             var root = document.RootElement;
-            if (!root.TryGetProperty("key", out var key) || key.ValueKind != JsonValueKind.String || key.GetString() is not { } text ||
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("key", out var key) || key.ValueKind != JsonValueKind.String || key.GetString() is not { } text ||
                 !text.StartsWith("tskey-auth-", StringComparison.Ordinal)) return null;
             var expires = root.TryGetProperty("expires", out var e) && e.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(e.GetString(),
                 System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at)

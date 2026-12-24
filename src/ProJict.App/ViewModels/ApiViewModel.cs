@@ -133,7 +133,7 @@ public sealed partial class ApiViewModel : ObservableObject
         PhoneGrant is { } grant ? $" It also lets your phone join your Tailscale once, without signing in, until {grant.Expires:HH:mm}; renew the token for a new one after that."
         : _phoneGrantPending ? " Getting a one-time Tailscale key for the phone…"
         : _phoneGrantProblem is { } problem ? $" There's no one-time Tailscale key in it: {problem} The phone can still sign in to Tailscale itself."
-        : TailnetReady() && !Tailnet.HasApiToken ? " Your phone signs in to Tailscale itself, or add a Tailscale API access token below so codes carry a one-time key."
+        : TailnetReady() && !Tailnet.HasApiToken ? " Your phone signs in to Tailscale itself, or add a Tailscale API access token above so codes carry a one-time key."
         : "";
 
     public void Refresh()
@@ -302,7 +302,7 @@ public sealed partial class ApiViewModel : ObservableObject
                    string.Join(", ", addresses.Select(a => ApiPairing.Url(a, Server.Port))) + ". " +
                    (addresses.Any(ApiPairing.IsPrivateVpn)
                        ? "The first is Tailscale's, so it works away from home too."
-                       : "Away from home, turn on Tailscale below (it's built in), then renew this token: its address comes first.") +
+                       : "Away from home, turn on Tailscale above (it's built in), then renew this token: its address comes first.") +
                    PhoneTailscaleText;
         }
     }
