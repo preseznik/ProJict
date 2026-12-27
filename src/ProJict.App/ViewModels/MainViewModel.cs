@@ -132,6 +132,7 @@ public sealed partial class MainViewModel : ObservableObject
         AgentTools = new Services.AgentTools(state, this, System.Windows.Threading.Dispatcher.CurrentDispatcher);
         Calls = new Services.CallService(state, this, System.Windows.Threading.Dispatcher.CurrentDispatcher);
         AgentTools.ResourcesChanged += RefreshResources;
+        AgentTools.ResumeResources();
         RefreshResources();
         ApiStore = new Services.Api.ApiStore(state.PersistsSettings ? ProJict.Core.Api.ApiData.DefaultPath : null);
         Api = new Services.Api.ApiServer(AgentTools, ApiStore, () => State.Projects.Where(p => p.Remote == null).ToList(),

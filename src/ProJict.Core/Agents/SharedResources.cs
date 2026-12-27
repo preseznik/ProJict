@@ -242,7 +242,7 @@ public static class ResourceLocks
     /// The lines move on (#8cc361fe): what's free or overdue is the turn of the first in line who can be reached. One who
     /// doesn't take it within <see cref="TurnKept"/> goes to the end of the line, and the second time out of it; one who
     /// can't be reached is passed over but keeps their place, unless they're not even <paramref name="connected"/> (null: the
-    /// same as reachable) for <see cref="GoneAfter"/>. Call it on every change and every little while, after
+    /// same as reachable) for <see cref="GoneAfter"/>; one who disconnects during their turn is passed over too. Call it on every change and every little while, after
     /// <see cref="Advance"/>. True when anything changed.
     /// </summary>
     public static bool PassTurns(WorkspaceSettings settings, DateTime now, Func<string, bool> reachable, Func<string, bool>? connected = null)
@@ -283,6 +283,8 @@ public static class ResourceLocks
         if (!upForGrabs || (r.TurnOf != null && PlaceInLine(r, r.TurnOf) == 0)) changed |= EndTurn(r);
         if (!upForGrabs) return changed;
 
+        // Gone in the middle of its turn: not a turn missed, it only goes to the next one meanwhile.
+        if (r.TurnOf is { } gone && connected?.Invoke(gone) == false) changed |= EndTurn(r);
         if (r.TurnOf is { } late && now >= r.TurnUntil)
         {
             var note = NoteOn(r, late);
@@ -348,6 +350,34 @@ public static class ResourceLocks
         {
             changed |= EndTurn(r);
             foreach (var note in r.Notes ?? []) note.AwaySince = null;
+        }
+        return changed;
+    }
+
+    /// <summary>
+    /// ProJict starts again, or the PC slept (#8cc361fe): nobody could take their turn or come back meanwhile, so that time
+    /// doesn't count. A turn starts over, and so does the time a holder or someone in line has been away.
+    /// </summary>
+    public static bool Resumed(WorkspaceSettings settings, DateTime now)
+    {
+        var changed = false;
+        foreach (var r in settings.SharedResources ?? [])
+        {
+            if (r.TurnOf != null)
+            {
+                r.TurnUntil = now + TurnKept;
+                changed = true;
+            }
+            if (r.HolderLeftAt != null)
+            {
+                r.HolderLeftAt = now;
+                changed = true;
+            }
+            foreach (var note in r.Notes ?? [])
+            {
+                changed |= note.AwaySince != null;
+                note.AwaySince = null;
+            }
         }
         return changed;
     }

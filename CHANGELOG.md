@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.70
+
+- **Fixed: closing ProJict could cost an agent its turn at a shared machine.** Lines were kept over a restart, but a turn's 3 minutes ran on while ProJict was closed. After an update that took longer, the agent whose turn it was went to the end of the line. Now a turn starts over when ProJict does, or when the PC wakes from sleep, and so does the time an agent has been disconnected. Agents also get a minute to reconnect, so the first one back can't take a free machine before those ahead of it.
+- **An agent that disconnects during its turn no longer holds up the line.** It's the next one's turn within half a minute, and the one that left keeps its place.
+
 ## 0.1.69 (2026-12-27)
 
 - **Shared machines have a real queue.** When a test PC or another shared thing was free, every agent waiting for it was told at once, and whoever was fastest got it. Now it's first come, first served: only the first in line is told, it's kept for them for 3 minutes, and then it's the next one's turn. Agents that ask later join the end. One that misses its turn goes to the end, and the second time out of the line. Agents that wouldn't hear it are passed over but keep their place, unless they're disconnected for 30 minutes. What you reserve, queue for or book still comes first. An agent can still extend its time, but it's told how many are waiting. The bar at the bottom and **Shared machines** show the line in order and whose turn it is. Agents already waiting keep their order when you update.

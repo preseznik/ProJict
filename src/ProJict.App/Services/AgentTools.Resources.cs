@@ -42,24 +42,34 @@ public sealed partial class AgentTools
             Schema(), ListResources, readOnly: true);
     }
 
+    /// <summary>How long agents get to come back after ProJict starts (or the PC wakes) before those in line are passed over for being away.</summary>
+    private static readonly TimeSpan ComeBack = TimeSpan.FromMinutes(1);
+    /// <summary>The lines move on every half minute while anyone is in one: when they didn't for this long, the PC slept.</summary>
+    private static readonly TimeSpan Slept = TimeSpan.FromMinutes(2);
+    private DateTime _comeBackUntil, _advancedAt;
+
     private static int TurnMinutes => (int)ResourceLocks.TurnKept.TotalMinutes;
 
     /// <summary>
     /// The agent would hear now that it's its turn: it hears Chat on its own, or called something moments ago (it's told
-    /// with its next call). One that sits idle without a chat watcher, or isn't connected, wouldn't.
+    /// with its next call). One that sits idle without a chat watcher, or isn't connected, wouldn't; just after ProJict
+    /// starts, one that isn't back yet counts as if it were.
     /// </summary>
     private bool IsReachable(string agent)
     {
         if (HearsChat(agent)) return true;
         var now = DateTime.Now;
         lock (_live)
-            return _live.Any(s => string.Equals(s.AgentName, agent, StringComparison.OrdinalIgnoreCase) && !IsCutOff(s) && s.LastCall is { } at &&
-                                  now - at < ResourceLocks.TurnKept);
+        {
+            var sessions = _live.Where(s => string.Equals(s.AgentName, agent, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (sessions.Count == 0) return now < _comeBackUntil;
+            return sessions.Any(s => !IsCutOff(s) && s.LastCall is { } at && now - at < ResourceLocks.TurnKept);
+        }
     }
 
     private bool IsConnected(string agent)
     {
-        if (HearsChat(agent)) return true;
+        if (HearsChat(agent) || DateTime.Now < _comeBackUntil) return true;
         lock (_live) return _live.Any(s => string.Equals(s.AgentName, agent, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -302,14 +312,29 @@ public sealed partial class AgentTools
     public event Action<string, string>? ReservationStarted;
 
     /// <summary>
+    /// (UI thread.) ProJict starts, or the PC woke: the time nobody could be told anything doesn't count for turns and places
+    /// in line, and agents get a moment to come back before they're passed over. True when anything changed.
+    /// </summary>
+    public bool ResumeResources()
+    {
+        _advancedAt = DateTime.Now;
+        _comeBackUntil = _advancedAt + ComeBack;
+        if (!ResourceLocks.Resumed(_state.Settings, _advancedAt)) return false;
+        _state.MarkSettingsDirty();
+        return true;
+    }
+
+    /// <summary>
     /// (UI thread.) What's due (#68c97287): booked slots that began and queued reservations whose thing was freed become the
     /// user's; agents taken off are told (resource lines). Then the lines move on: what's free is the turn of the first agent
     /// in line that can be told (#8cc361fe), unless agents are asleep. On every change and every half minute.
     /// </summary>
     public void AdvanceResources()
     {
+        var resumed = DateTime.Now - _advancedAt > Slept && ResumeResources();
+        _advancedAt = DateTime.Now;
         var started = ResourceLocks.Advance(_state.Settings, DateTime.Now);
-        var moved = IsAsleep ? ResourceLocks.HoldTurns(_state.Settings) : ResourceLocks.PassTurns(_state.Settings, DateTime.Now, IsReachable, IsConnected);
+        var moved = resumed | (IsAsleep ? ResourceLocks.HoldTurns(_state.Settings) : ResourceLocks.PassTurns(_state.Settings, DateTime.Now, IsReachable, IsConnected));
         if (started.Count == 0)
         {
             if (moved) ResourcesTouched();
