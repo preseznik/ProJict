@@ -19,8 +19,18 @@ public sealed class SharedResource
     public DateTime Until { get; set; }
     /// <summary>The holder disconnected with no other session left; after <see cref="ResourceLocks.Grace"/> it counts as free.</summary>
     public DateTime? HolderLeftAt { get; set; }
-    /// <summary>Who asked for it while someone else held it, first first; they're told when it's free.</summary>
+    /// <summary>Who asked for it while someone else held it, first come first: the line (#8cc361fe). Each is told when it's their turn.</summary>
     public List<string> Waiting { get; set; } = [];
+    /// <summary>
+    /// Whose turn it is to take it, now that it's free or its holder's time ran out (#8cc361fe): until <see cref="TurnUntil"/>
+    /// it's kept for them. Null while it's held, or nobody in line can be reached.
+    /// </summary>
+    public string? TurnOf { get; set; }
+    public DateTime? TurnUntil { get; set; }
+    /// <summary>What's to remember about some in line: a turn they missed, since when they can't be reached.</summary>
+    public List<WaiterNote>? Notes { get; set; }
+    /// <summary>Turns missed and places lost lately, for telling whose they were.</summary>
+    public List<MissedTurn>? Missed { get; set; }
     /// <summary>When it was last freed (released, or its holder left), and by whom, for telling those who wait.</summary>
     public DateTime? FreedAt { get; set; }
     public string? FreedBy { get; set; }
@@ -38,6 +48,26 @@ public sealed class SharedResource
     public List<Booking> Bookings { get; set; } = [];
     /// <summary>Who held it when, for the calendar (#68c97287); the last <see cref="ResourceLocks.HistoryKept"/>.</summary>
     public List<HeldSpan> History { get; set; } = [];
+}
+
+/// <summary>About someone in line for a shared thing (#8cc361fe).</summary>
+public sealed class WaiterNote
+{
+    public string Name { get; set; } = "";
+    /// <summary>They missed a turn; missing the next one too costs them their place.</summary>
+    public bool MissedOne { get; set; }
+    /// <summary>Since when they aren't connected; after <see cref="ResourceLocks.GoneAfter"/> they lose their place.</summary>
+    public DateTime? AwaySince { get; set; }
+}
+
+/// <summary>A turn someone in line didn't take (<see cref="OutOfLine"/>: that cost them their place), or a place lost for being away.</summary>
+public sealed class MissedTurn
+{
+    public string By { get; set; } = "";
+    public DateTime At { get; set; }
+    public bool OutOfLine { get; set; }
+    /// <summary>They weren't connected for a long time, so they're out of the line without having had a turn.</summary>
+    public bool Away { get; set; }
 }
 
 /// <summary>
@@ -69,17 +99,30 @@ public sealed class HeldSpan
     public DateTime To { get; set; }
 }
 
-/// <summary>What became of a claim: Booked when the user's booking (or their place in the queue) comes first.</summary>
-public enum ClaimOutcome { Taken, Extended, TakenOver, Busy, Booked }
+/// <summary>
+/// What became of a claim: Booked when the user's booking (or their place in the queue) comes first, NotYourTurn when it's
+/// up for grabs but kept for someone ahead in line (#8cc361fe).
+/// </summary>
+public enum ClaimOutcome { Taken, Extended, TakenOver, Busy, Booked, NotYourTurn }
 
 /// <summary>A reservation of the user's that began (#68c97287): their booked slot came, or what they queued for was freed.</summary>
 public sealed record BookingStarted(SharedResource Resource, Booking Booking, string? TakenFrom);
 
-/// <summary>The rules for taking turns with shared things: claim with a lease, extend, release, take over when overdue.</summary>
+/// <summary>
+/// The rules for taking turns with shared things: claim with a lease, extend, release, and a line that's first come, first
+/// served (#8cc361fe): when it's free or its holder's time ran out, it's kept a few minutes for the first in line who can
+/// be reached, then for the next.
+/// </summary>
 public static class ResourceLocks
 {
     /// <summary>How long a holder that disconnected has to come back before the thing counts as free.</summary>
     public static readonly TimeSpan Grace = TimeSpan.FromMinutes(2);
+    /// <summary>How long it's kept for the one whose turn it is.</summary>
+    public static readonly TimeSpan TurnKept = TimeSpan.FromMinutes(3);
+    /// <summary>Someone in line who isn't connected for this long loses their place.</summary>
+    public static readonly TimeSpan GoneAfter = TimeSpan.FromMinutes(30);
+    /// <summary>Turns missed are remembered this long, for telling whose they were.</summary>
+    private static readonly TimeSpan MissedKept = TimeSpan.FromDays(1);
     public const int MinMinutes = 1, MaxMinutes = 8 * 60, DefaultMinutes = 30, MaxName = 60, MaxPurpose = 120;
     /// <summary>Free things nobody waits for go after this long.</summary>
     public static readonly TimeSpan ForgottenAfter = TimeSpan.FromDays(14);
@@ -130,11 +173,14 @@ public static class ResourceLocks
 
     /// <summary>
     /// The agent claims it for <paramref name="minutes"/>: taken when free (or its holder left), extended when it's the
-    /// agent's already, taken over when overdue, else busy (and the agent waits for it). The user's bookings come first
-    /// (#68c97287): a claim ends when their next slot begins, and when it begins now (or they're queued for it while it's
-    /// free) the claim is Booked. Returns the outcome and who held it before (or booked it).
+    /// agent's already, taken over when overdue, else busy (and the agent waits in line for it). Free or overdue, it's the
+    /// turn of the first in line who can be reached (<paramref name="reachable"/>; null: everyone); anyone else gets
+    /// NotYourTurn and joins the line at the end, or keeps their place in it. The user's bookings come first (#68c97287): a
+    /// claim ends when their next slot begins, and when it begins now (or they're queued for it while it's free) the claim
+    /// is Booked. Returns the outcome and who held it before (or booked it, or whose turn it is).
     /// </summary>
-    public static (ClaimOutcome Outcome, SharedResource Resource, string? Before) Claim(WorkspaceSettings settings, string name, string agent, string? purpose, int minutes, DateTime now)
+    public static (ClaimOutcome Outcome, SharedResource Resource, string? Before) Claim(WorkspaceSettings settings, string name, string agent, string? purpose, int minutes, DateTime now,
+        Func<string, bool>? reachable = null)
     {
         if (Problem(name, purpose) is { } problem) throw new ArgumentException(problem);
         minutes = Math.Clamp(minutes, MinMinutes, MaxMinutes);
@@ -148,6 +194,7 @@ public static class ResourceLocks
             r.Until = until;
             if (!string.IsNullOrWhiteSpace(purpose)) r.For = purpose.Trim();
             r.HolderLeftAt = null;
+            EndTurn(r);
             return (ClaimOutcome.Extended, r, null);
         }
         if (!mine && IsHeld(r, now) && !IsOverdue(r, now))
@@ -163,6 +210,10 @@ public static class ResourceLocks
             return (ClaimOutcome.Booked, r, first.By);
         }
         if (mine) return (ClaimOutcome.Extended, r, null);
+        // First come, first served: whoever is ahead in line and can be reached goes first. The one claiming can.
+        Wait(r, agent);
+        PassTurn(r, now, a => Same(a, agent) || reachable == null || reachable(a));
+        if (!Same(r.TurnOf, agent)) return (ClaimOutcome.NotYourTurn, r, r.TurnOf);
         var before = IsHeld(r, now) ? r.HeldBy : null;
         Take(r, agent, person: false, purpose, until, now);
         return (before == null ? ClaimOutcome.Taken : ClaimOutcome.TakenOver, r, before);
@@ -170,7 +221,161 @@ public static class ResourceLocks
 
     private static void Wait(SharedResource r, string who)
     {
-        if (!r.Waiting.Contains(who, StringComparer.OrdinalIgnoreCase)) r.Waiting.Add(who);
+        if (PlaceInLine(r, who) > 0) return;
+        r.Waiting.Add(who);
+        // In line anew: what became of an earlier place is over.
+        ForgetMissed(r, who);
+    }
+
+    private static void ForgetMissed(SharedResource r, string who)
+    {
+        r.Missed?.RemoveAll(m => Same(m.By, who));
+        if (r.Missed?.Count == 0) r.Missed = null;
+    }
+
+    private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The place in line, from 1; 0 when they aren't in it.</summary>
+    public static int PlaceInLine(SharedResource r, string who) => r.Waiting.FindIndex(w => Same(w, who)) + 1;
+
+    /// <summary>
+    /// The lines move on (#8cc361fe): what's free or overdue is the turn of the first in line who can be reached. One who
+    /// doesn't take it within <see cref="TurnKept"/> goes to the end of the line, and the second time out of it; one who
+    /// can't be reached is passed over but keeps their place, unless they're not even <paramref name="connected"/> (null: the
+    /// same as reachable) for <see cref="GoneAfter"/>. Call it on every change and every little while, after
+    /// <see cref="Advance"/>. True when anything changed.
+    /// </summary>
+    public static bool PassTurns(WorkspaceSettings settings, DateTime now, Func<string, bool> reachable, Func<string, bool>? connected = null)
+    {
+        var changed = false;
+        foreach (var r in settings.SharedResources ?? [])
+        {
+            Settle(r, now);
+            changed |= PassTurn(r, now, reachable, connected ?? reachable);
+        }
+        return changed;
+    }
+
+    /// <summary>With <paramref name="connected"/> null nobody's absence is looked at (a claim only asks whose turn it is).</summary>
+    private static bool PassTurn(SharedResource r, DateTime now, Func<string, bool> reachable, Func<string, bool>? connected = null)
+    {
+        var changed = r.Missed?.RemoveAll(m => now - m.At > MissedKept) > 0;
+        if (r.Missed?.Count == 0) r.Missed = null;
+        foreach (var who in r.Waiting.ToList())
+        {
+            if (connected == null) break;
+            if (connected(who))
+            {
+                if (r.Notes?.Find(n => Same(n.Name, who)) is { AwaySince: not null } back) back.AwaySince = null;
+                continue;
+            }
+            var note = NoteOn(r, who);
+            note.AwaySince ??= now;
+            if (now - note.AwaySince < GoneAfter) continue;
+            OutOfLine(r, who);
+            Remember(r, new MissedTurn { By = who, At = now, OutOfLine = true, Away = true });
+            changed = true;
+        }
+
+        // Nobody's turn while someone holds it, or while it's the user's next.
+        var upForGrabs = (!IsHeld(r, now) || IsOverdue(r, now)) && QueuedFor(r) == null &&
+                         !(NextSlot(r, now) is { } slot && slot.From - now < TimeSpan.FromMinutes(MinMinutes));
+        if (!upForGrabs || (r.TurnOf != null && PlaceInLine(r, r.TurnOf) == 0)) changed |= EndTurn(r);
+        if (!upForGrabs) return changed;
+
+        if (r.TurnOf is { } late && now >= r.TurnUntil)
+        {
+            var note = NoteOn(r, late);
+            var again = note.MissedOne;
+            OutOfLine(r, late);
+            if (!again)
+            {
+                r.Waiting.Add(late);
+                NoteOn(r, late).MissedOne = true;
+            }
+            Remember(r, new MissedTurn { By = late, At = now, OutOfLine = again });
+            changed = true;
+        }
+        if (r.TurnOf == null && r.Waiting.Find(w => reachable(w)) is { } next)
+        {
+            r.TurnOf = next;
+            r.TurnUntil = now + TurnKept;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static bool EndTurn(SharedResource r)
+    {
+        if (r.TurnOf == null) return false;
+        r.TurnOf = null;
+        r.TurnUntil = null;
+        return true;
+    }
+
+    private static WaiterNote NoteOn(SharedResource r, string who)
+    {
+        r.Notes ??= [];
+        if (r.Notes.Find(n => Same(n.Name, who)) is { } note) return note;
+        r.Notes.Add(note = new WaiterNote { Name = who });
+        return note;
+    }
+
+    private static void Remember(SharedResource r, MissedTurn missed) => (r.Missed ??= []).Add(missed);
+
+    /// <summary>Out of the line, with their turn and what was noted about them.</summary>
+    private static void OutOfLine(SharedResource r, string who)
+    {
+        r.Waiting.RemoveAll(w => Same(w, who));
+        r.Notes?.RemoveAll(n => Same(n.Name, who));
+        if (r.Notes?.Count == 0) r.Notes = null;
+        if (Same(r.TurnOf, who)) EndTurn(r);
+    }
+
+    /// <summary>The agent doesn't need it any more: it gives up its place in line. Null when it isn't in line.</summary>
+    public static SharedResource? LeaveLine(WorkspaceSettings settings, string name, string agent)
+    {
+        if (Find(settings, name) is not { } r || PlaceInLine(r, agent) == 0) return null;
+        OutOfLine(r, agent);
+        return r;
+    }
+
+    /// <summary>Nobody can be told anything now (agents were put to sleep): turns wait, and nobody counts as away meanwhile.</summary>
+    public static bool HoldTurns(WorkspaceSettings settings)
+    {
+        var changed = false;
+        foreach (var r in settings.SharedResources ?? [])
+        {
+            changed |= EndTurn(r);
+            foreach (var note in r.Notes ?? []) note.AwaySince = null;
+        }
+        return changed;
+    }
+
+    /// <summary>An agent goes by another name now: what it holds and its places in line go with it.</summary>
+    public static bool Renamed(WorkspaceSettings settings, string from, string to)
+    {
+        var changed = false;
+        foreach (var r in settings.SharedResources ?? [])
+        {
+            if (!r.Person && Same(r.HeldBy, from))
+            {
+                r.HeldBy = to;
+                changed = true;
+            }
+            var place = PlaceInLine(r, from);
+            if (place == 0) continue;
+            changed = true;
+            if (!Same(from, to) && PlaceInLine(r, to) > 0)
+            {
+                OutOfLine(r, from);
+                continue;
+            }
+            r.Waiting[place - 1] = to;
+            if (Same(r.TurnOf, from)) r.TurnOf = to;
+            if (r.Notes?.Find(n => Same(n.Name, from)) is { } note) note.Name = to;
+        }
+        return changed;
     }
 
     /// <summary>
@@ -194,7 +399,9 @@ public static class ResourceLocks
         r.Since = now;
         r.Until = until;
         r.HolderLeftAt = null;
-        r.Waiting.RemoveAll(w => string.Equals(w, holder, StringComparison.OrdinalIgnoreCase));
+        OutOfLine(r, holder);
+        ForgetMissed(r, holder);
+        EndTurn(r);
     }
 
     /// <summary>

@@ -461,7 +461,8 @@
                         <DockPanel Margin="0,1">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE72E;" Margin="0,0,10,0" VerticalAlignment="Center" />
                             <Button DockPanel.Dock="Right" Style="{StaticResource SubtleButton}" Content="Free" Command="{Binding FreeCommand}" Padding="10,2"
-                                    ToolTip="Lets it go: its holder is told, and the next one waiting may take it" AutomationProperties.Name="Free" />
+                                    Visibility="{Binding IsHeld, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="Lets it go: its holder is told, and it's the turn of the next in line" AutomationProperties.Name="Free" />
                             <!-- Take it for yourself (#6f04e17e): for how long, or until you free it. -->
                             <Button DockPanel.Dock="Right" Style="{StaticResource SubtleButton}" Padding="10,2" Margin="0,0,4,0" Click="Reserve_Click"
                                     ToolTip="{Binding ReserveToolTip}" AutomationProperties.Name="Reserve"

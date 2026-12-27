@@ -80,6 +80,8 @@ public sealed class McpSession
     public DateTime ConnectedAt { get; } = DateTime.Now;
     /// <summary>When it last called a tool.</summary>
     public DateTime? LastActive { get; set; }
+    /// <summary>When it last called anything at all, also what was refused.</summary>
+    public DateTime? LastCall { get; set; }
     /// <summary>What the agent says it's doing (set_status), and since when.</summary>
     public string? Status { get; set; }
     public DateTime? StatusAt { get; set; }

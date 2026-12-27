@@ -8,8 +8,9 @@ namespace ProJict.App.Services;
 /// <summary>
 /// Shared things agents take turns with (#bb95b66d), such as "PC4080S game + GPU": claim_resource takes one for a while
 /// (a lease the holder extends by claiming again), release_resource frees it, list_resources says who holds what. Those
-/// who wait are told when it's free; a holder whose time ran out is asked to extend or release, and others may take it
-/// over then. Nothing is freed in the middle of a long run just because the agent was quiet; a holder that disconnects
+/// who wait are in line, first come, first served (#8cc361fe): freed, it's kept a few minutes for the first in line, who
+/// alone is told, then for the next. A holder whose time ran out is asked to extend or release, and the first in line may
+/// take it over then. Nothing is freed in the middle of a long run just because the agent was quiet; a holder that disconnects
 /// and doesn't come back within a couple of minutes lets it go. The user sees who holds what in a bar at the bottom.
 /// </summary>
 public sealed partial class AgentTools
@@ -22,9 +23,10 @@ public sealed partial class AgentTools
         Add("claim_resource", "Claim a shared resource",
             "Takes a shared thing that only one agent should use at a time (a test PC, a GPU, a game install, a device), by name, for about how long you need " +
             "it; every agent in every project sees who has it. Claim it again to extend it. If another agent has it, or the user reserved it in ProJict " +
-            "(maybe until they free it; they may also take it from you, and you're told to stop), you're told who, what for and until when, " +
-            "and you're told when it's free (don't use it meanwhile). The user can also queue for it (it's theirs the moment it's freed, before " +
-            "agents waiting) or book a slot ahead: then your claim ends when their slot begins (the result says so: be done by then), and " +
+            "(maybe until they free it; they may also take it from you, and you're told to stop), you're told who, what for and until when, and " +
+            $"you're in line for it: first come, first served. You're told when it's your turn, and it's kept for you for {TurnMinutes} minutes (don't use " +
+            "it before you've claimed it, and don't keep asking). The user can also queue for it (it's theirs the moment it's freed, before " +
+            "agents in line) or book a slot ahead: then your claim ends when their slot begins (the result says so: be done by then), and " +
             "list_resources shows their bookings. Release it with release_resource as soon as you're done. Use the same name others use: " +
             "list_resources shows them.",
             Schema(("name", "string", $"The shared thing, e.g. \"PC4080S game + GPU\" (up to {ResourceLocks.MaxName} characters).", true),
@@ -32,11 +34,33 @@ public sealed partial class AgentTools
                 ("minutes", "integer", $"About how long you need it (default {ResourceLocks.DefaultMinutes}, at most {ResourceLocks.MaxMinutes}).", false)),
             ClaimResource);
         Add("release_resource", "Release a shared resource",
-            "Frees a shared thing you claimed with claim_resource, so the next one can use it; those waiting for it are told.",
+            "Frees a shared thing you claimed with claim_resource, so the next in line can use it (they're told). Only in line for it, and you " +
+            "don't need it any more? This gives up your place.",
             Schema(("name", "string", "The shared thing.", true)), ReleaseResource);
         Add("list_resources", "List shared resources",
-            "The shared things agents take turns with: who holds each, what for, until when, and who waits for it.",
+            "The shared things agents take turns with: who holds each, what for, until when, who's in line for it (in order) and whose turn it is.",
             Schema(), ListResources, readOnly: true);
+    }
+
+    private static int TurnMinutes => (int)ResourceLocks.TurnKept.TotalMinutes;
+
+    /// <summary>
+    /// The agent would hear now that it's its turn: it hears Chat on its own, or called something moments ago (it's told
+    /// with its next call). One that sits idle without a chat watcher, or isn't connected, wouldn't.
+    /// </summary>
+    private bool IsReachable(string agent)
+    {
+        if (HearsChat(agent)) return true;
+        var now = DateTime.Now;
+        lock (_live)
+            return _live.Any(s => string.Equals(s.AgentName, agent, StringComparison.OrdinalIgnoreCase) && !IsCutOff(s) && s.LastCall is { } at &&
+                                  now - at < ResourceLocks.TurnKept);
+    }
+
+    private bool IsConnected(string agent)
+    {
+        if (HearsChat(agent)) return true;
+        lock (_live) return _live.Any(s => string.Equals(s.AgentName, agent, StringComparison.OrdinalIgnoreCase));
     }
 
     private string ClaimResource(McpSession session, Args args, List<Attachment> files)
@@ -48,28 +72,41 @@ public sealed partial class AgentTools
         // The user's bookings and place in the queue come first (#68c97287).
         AdvanceResources();
         var now = DateTime.Now;
-        var (outcome, r, before) = ResourceLocks.Claim(_state.Settings, name, session.AgentName, purpose, args.Int("minutes") ?? ResourceLocks.DefaultMinutes, now);
+        var (outcome, r, before) = ResourceLocks.Claim(_state.Settings, name, session.AgentName, purpose, args.Int("minutes") ?? ResourceLocks.DefaultMinutes, now,
+            a => !IsAsleep && IsReachable(a));
         ResourcesTouched();
-        var line = $"({Ordinal(r.Waiting.FindIndex(w => string.Equals(w, session.AgentName, StringComparison.OrdinalIgnoreCase)) + 1)} in line)";
+        var inLine = $"You're {Ordinal(ResourceLocks.PlaceInLine(r, session.AgentName))} in line for it: you'll be told when it's your turn, and it's then " +
+                     $"kept for you for {TurnMinutes} minutes, so don't keep asking. " +
+                     // Without a watcher it hears it only with its next call, and is passed over while it's quiet.
+                     (HearsChat(session.AgentName) ? "" : "You don't hear ProJict between your calls now: keep a chat watcher running (get_started says how), or you're " +
+                                                          "passed over while you're quiet. ") + "Don't use it meanwhile";
         if (outcome == ClaimOutcome.Busy)
             throw new McpToolException($"{r.HeldBy} has “{r.Name}”" + (r.Person ? " (reserved in ProJict)" : "") + (r.For is { } why ? $" for {why}" : "") +
                                        $" since {Clock(r.Since)}, {ResourceLocks.UntilPhrase(r, now, about: true)}" +
-                                       (ResourceLocks.QueuedFor(r) is { } q ? $", and {q.By} is queued for it next" : "") + $". You're waiting for it {line}: " +
-                                       "you'll be told when it's free. Don't use it meanwhile; if it's urgent, ask " + r.HeldBy + " in Chat.", ToolProblem.Conflict);
+                                       (ResourceLocks.QueuedFor(r) is { } q ? $", and {q.By} is queued for it next" : "") + $". {inLine}; if it's urgent, ask " +
+                                       r.HeldBy + " in Chat.", ToolProblem.Conflict);
+        if (outcome == ClaimOutcome.NotYourTurn)
+            throw new McpToolException((ResourceLocks.IsHeld(r, now) ? $"{r.HeldBy}'s time on “{r.Name}” ran out at {Clock(r.Until)}" : $"“{r.Name}” is free") +
+                                       $", but it's {before}'s turn, who asked before you: it's kept for {before} until {Clock(r.TurnUntil ?? now)}. {inLine}.",
+                ToolProblem.Conflict);
         if (outcome == ClaimOutcome.Booked)
             throw new McpToolException((ResourceLocks.NextSlot(r, now) is { } slot && slot.From <= now.AddMinutes(ResourceLocks.MinMinutes)
                                            ? $"{before} booked “{r.Name}” from {Clock(slot.From!.Value)} to {Clock(slot.To!.Value)}"
                                            : $"{before} is queued for “{r.Name}”: it's theirs as soon as it's free") +
-                                       $". You're waiting for it {line}: you'll be told when it's free. Don't use it meanwhile.", ToolProblem.Conflict);
+                                       $". {inLine}.", ToolProblem.Conflict);
         var json = new JsonObject
         {
             ["resource"] = r.Name,
             ["heldBy"] = r.HeldBy,
             ["for"] = r.For,
             ["until"] = Clock(r.Until),
-            ["next"] = outcome == ClaimOutcome.Extended
-                ? $"Extended: it's yours until about {Clock(r.Until)}."
-                : $"It's yours until about {Clock(r.Until)}: claim it again to extend, and release_resource as soon as you're done. Others wait meanwhile.",
+            ["next"] = (outcome == ClaimOutcome.Extended
+                           ? $"Extended: it's yours until about {Clock(r.Until)}."
+                           : $"It's yours until about {Clock(r.Until)}: claim it again to extend, and release_resource as soon as you're done.") +
+                       (r.Waiting.Count > 0
+                           ? $" {(r.Waiting.Count == 1 ? $"{r.Waiting[0]} is" : $"{r.Waiting.Count} agents are")} in line for it: release it as soon as you can" +
+                             (outcome == ClaimOutcome.Extended ? ", and extend it only for what can't wait." : ".")
+                           : ""),
         };
         if (outcome == ClaimOutcome.TakenOver)
             json["note"] = $"{before}'s time on it ran out at {Clock(r.LastUntil ?? now)}, so you took it over; they're told.";
@@ -86,17 +123,26 @@ public sealed partial class AgentTools
         var name = args.Required("name");
         var now = DateTime.Now;
         if (ResourceLocks.Release(_state.Settings, name, session.AgentName, session.AgentName, now) is not { } r)
+        {
+            // Only in line for it: it gives up its place (#8cc361fe).
+            if (ResourceLocks.LeaveLine(_state.Settings, name, session.AgentName) is { } left)
+            {
+                AdvanceResources();
+                ResourcesTouched();
+                return Json(new JsonObject { ["leftLine"] = left.Name, ["note"] = "You're no longer in line for it: claim_resource puts you at the end again." });
+            }
             throw new McpToolException(ResourceLocks.Find(_state.Settings, name) is { HeldBy: { } holder } held && ResourceLocks.IsHeld(held, now)
                 ? $"You don't hold “{held.Name}”: {holder} does."
                 : $"Nobody holds “{name.Trim()}”.", ToolProblem.Conflict);
-        var waiting = r.Waiting.ToList();
-        // The user queued for it: it's theirs now (#68c97287).
+        }
+        // The user queued for it: it's theirs now (#68c97287). Else it's the turn of the first in line.
         AdvanceResources();
         ResourcesTouched();
         return Json(new JsonObject
         {
             ["released"] = r.Name,
-            ["told"] = waiting.Count > 0 ? new JsonArray(waiting.Select(w => (JsonNode)w).ToArray()) : null,
+            ["nextInLine"] = r.TurnOf,
+            ["inLine"] = r.Waiting.Count > 0 ? new JsonArray(r.Waiting.Select(w => (JsonNode)w).ToArray()) : null,
             ["nowHeldBy"] = ResourceLocks.IsHeld(r, now) ? r.HeldBy : null,
         });
     }
@@ -117,6 +163,8 @@ public sealed partial class AgentTools
                 ["until"] = !ResourceLocks.IsHeld(r, now) ? null : ResourceLocks.OpenEnded(r) ? "they free it" : ResourceLocks.UntilText(r, now),
                 ["overdue"] = ResourceLocks.IsOverdue(r, now) ? true : null,
                 ["free"] = ResourceLocks.IsHeld(r, now) ? null : true,
+                // Kept for them till then; the rest of the line follows in this order.
+                ["turnOf"] = r.TurnOf is { } next ? $"{next}, until {Clock(r.TurnUntil ?? now)}" : null,
                 ["waiting"] = r.Waiting.Count > 0 ? new JsonArray(r.Waiting.Select(w => (JsonNode)w).ToArray()) : null,
                 // The user's place in the queue and booked slots (#68c97287): theirs first; plan around them.
                 ["queuedNext"] = ResourceLocks.QueuedFor(r)?.By,
@@ -134,12 +182,13 @@ public sealed partial class AgentTools
     {
         if (ResourceLocks.Release(_state.Settings, name, null, _state.UserName, DateTime.Now) is { } r)
         {
-            var waiting = r.Waiting.Count > 0 ? $" {string.Join(", ", r.Waiting)} {(r.Waiting.Count == 1 ? "is" : "are")} told it's free." : "";
-            _state.StatusText = string.Equals(r.LastHolder, _state.UserName, StringComparison.OrdinalIgnoreCase)
-                ? $"Freed “{r.Name}”.{waiting}"
-                : $"Freed “{r.Name}”: {r.LastHolder} is told.{waiting}";
+            var holder = r.LastHolder;
             AdvanceResources();
             ResourcesTouched();
+            var next = r.TurnOf is { } turn ? $" It's {turn}'s turn now, who is told." : "";
+            _state.StatusText = string.Equals(holder, _state.UserName, StringComparison.OrdinalIgnoreCase)
+                ? $"Freed “{r.Name}”.{next}"
+                : $"Freed “{r.Name}”: {holder} is told.{next}";
         }
     }
 
@@ -254,12 +303,18 @@ public sealed partial class AgentTools
 
     /// <summary>
     /// (UI thread.) What's due (#68c97287): booked slots that began and queued reservations whose thing was freed become the
-    /// user's; agents taken off are told (resource lines). On every change and every half minute.
+    /// user's; agents taken off are told (resource lines). Then the lines move on: what's free is the turn of the first agent
+    /// in line that can be told (#8cc361fe), unless agents are asleep. On every change and every half minute.
     /// </summary>
     public void AdvanceResources()
     {
         var started = ResourceLocks.Advance(_state.Settings, DateTime.Now);
-        if (started.Count == 0) return;
+        var moved = IsAsleep ? ResourceLocks.HoldTurns(_state.Settings) : ResourceLocks.PassTurns(_state.Settings, DateTime.Now, IsReachable, IsConnected);
+        if (started.Count == 0)
+        {
+            if (moved) ResourcesTouched();
+            return;
+        }
         foreach (var s in started)
         {
             var until = ResourceLocks.OpenEnded(s.Resource) ? "until you free it" : "until " + Clock(s.Resource.Until);
@@ -294,7 +349,7 @@ public sealed partial class AgentTools
 
     /// <summary>
     /// What the agent hears about shared things, each once: its time ran out, someone took it over or the user freed it,
-    /// and what it waits for is free (or overdue, so it may take it over).
+    /// it's its turn for what it's in line for (nobody else in line is told, #8cc361fe), or it missed its turn.
     /// </summary>
     private IEnumerable<(string Key, string Line)> ResourceLines(McpSession session)
     {
@@ -306,32 +361,43 @@ public sealed partial class AgentTools
             if (Is(r.HeldBy) && ResourceLocks.IsOverdue(r, now))
                 yield return ($"resource-overdue:{r.Name}:{r.Until.Ticks}",
                     $"Your time on “{r.Name}” ran out at {Clock(r.Until)}: claim_resource it again to keep it, or release_resource it if you're done. " +
-                    "Others may take it over now.");
+                    (r.Waiting.Count > 0 ? $"{(r.Waiting.Count == 1 ? $"{r.Waiting[0]} is" : $"{r.Waiting.Count} agents are")} in line for it, and the first may take it over now."
+                        : "Others may take it over now."));
             if (r.TakenOver && Is(r.LastHolder) && r.HeldBy != null && r.Person)
                 yield return ($"resource-taken:{r.Name}:{r.Since.Ticks}",
                     $"{r.HeldBy} reserved “{r.Name}” for themselves at {Clock(r.Since)}, {ResourceLocks.UntilPhrase(r, now)}: stop using it now (finish " +
-                    "or stop what runs on it). You're waiting for it and will be told when it's free.");
+                    "or stop what runs on it). You're first in line for it and will be told when it's your turn.");
             else if (r.TakenOver && Is(r.LastHolder) && r.HeldBy != null && r.LastUntil is { } until)
                 yield return ($"resource-taken:{r.Name}:{r.Since.Ticks}",
-                    $"{r.HeldBy} took over “{r.Name}” at {Clock(r.Since)}: your time on it had run out at {Clock(until)}. Don't use it any more; claim it again to wait for it.");
+                    $"{r.HeldBy} took over “{r.Name}” at {Clock(r.Since)}: your time on it had run out at {Clock(until)}. Don't use it any more; claim it again to get in line for it.");
             if (!r.TakenOver && Is(r.LastHolder) && r.FreedAt is { } freed && r.FreedBy is { } freer && !Is(freer))
                 yield return ($"resource-freed:{r.Name}:{freed.Ticks}",
                     $"{freer} freed “{r.Name}”, which you held, at {Clock(freed)}. Don't use it any more; claim it again if you still need it.");
-            if (!r.Waiting.Any(w => Is(w)) || Is(r.HeldBy)) continue;
-            if (!ResourceLocks.IsHeld(r, now))
+            // The latest turn it missed, unless it has it (back) by now.
+            if (r.Missed?.LastOrDefault(m => Is(m.By)) is { } missed && !Is(r.HeldBy))
             {
-                var at = r.FreedAt ?? (r.HolderLeftAt is { } left ? left + ResourceLocks.Grace : now);
-                var who = r.HeldBy != null ? $"{r.HeldBy} left" : r.FreedBy != null && string.Equals(r.FreedBy, r.LastHolder, StringComparison.OrdinalIgnoreCase)
-                    ? $"{r.FreedBy} released it" : $"{r.FreedBy} freed it";
-                yield return ($"resource-free:{r.Name}:{at.Ticks}", $"“{r.Name}”, which you wait for, is free now ({who}): take it with claim_resource.");
+                var place = ResourceLocks.PlaceInLine(r, me);
+                yield return ($"resource-missed:{r.Name}:{missed.At.Ticks}",
+                    (missed.Away ? $"You weren't connected to ProJict for {(int)ResourceLocks.GoneAfter.TotalMinutes} minutes, so you lost your place in line for “{r.Name}”"
+                        : $"Your turn for “{r.Name}” went by: you didn't claim it by {Clock(missed.At)}" + (missed.OutOfLine ? ", the second time" : "")) +
+                    (place > 0 ? $". You're {Ordinal(place)} in line now; miss the next turn too and you're out of it. Don't need it any more? release_resource gives up your place."
+                        : ". You're out of the line: claim_resource puts you at the end again, if you still need it."));
             }
-            else if (ResourceLocks.IsOverdue(r, now))
-                yield return ($"resource-overdue-wait:{r.Name}:{r.Until.Ticks}",
-                    $"{r.HeldBy}'s time on “{r.Name}”, which you wait for, ran out at {Clock(r.Until)}: you may take it over with claim_resource.");
+            if (!Is(r.TurnOf) || r.TurnUntil is not { } by || by <= now) continue;
+            var why = ResourceLocks.IsHeld(r, now) ? $"{r.HeldBy}'s time on it ran out at {Clock(r.Until)}, so you may take it over"
+                : r.FreedBy == null ? "it's free"
+                : r.FreedBy == r.LastHolder ? $"{r.FreedBy} is done with it" : $"{r.FreedBy} freed it";
+            yield return ($"resource-turn:{r.Name}:{by.Ticks}",
+                $"It's your turn for “{r.Name}” ({why}): claim_resource it by {Clock(by)}, or it goes to the next in line. " +
+                "Don't need it any more? release_resource gives up your place.");
         }
     }
 
     private static string Clock(DateTime at) => at.ToString(at.Date == DateTime.Today ? "HH:mm" : "d MMM HH:mm", CultureInfo.InvariantCulture);
 
-    private static string Ordinal(int n) => n switch { 1 => "first", 2 => "second", 3 => "third", _ => $"{n}th" };
+    private static string Ordinal(int n) => n switch
+    {
+        1 => "first", 2 => "second", 3 => "third",
+        _ => n + ((n % 100) is >= 11 and <= 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" }),
+    };
 }

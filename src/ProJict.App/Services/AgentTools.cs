@@ -349,6 +349,7 @@ public sealed partial class AgentTools : IMcpToolHost
             // An agent you disconnected (#7559d088): told why, whatever it asks.
             if (IsCutOff(session)) throw new McpToolException(CutOffMessage, ToolProblem.Forbidden);
             Recall(session);
+            session.LastCall = DateTime.Now;
             ResourceHolderBack(session);
         });
         if (name == "wait_for_messages")
@@ -822,6 +823,11 @@ public sealed partial class AgentTools : IMcpToolHost
         return null;
     }
 
+    private bool NameInUse(string name, McpSession except)
+    {
+        lock (_live) return _live.Any(s => s != except && string.Equals(s.AgentName, name, StringComparison.OrdinalIgnoreCase));
+    }
+
     private bool ApiNameReserved(McpSession session, string name) =>
         _main.ApiStore.Data.Tokens.Any(token => !token.ActsAsYou && token.Id != session.TokenId &&
             string.Equals((token.AgentName ?? token.Name).Trim(), name, StringComparison.OrdinalIgnoreCase));
@@ -854,6 +860,8 @@ public sealed partial class AgentTools : IMcpToolHost
         // in this session: other sessions went by that name before (#97eefe11).
         Chat.RenameMember(old, session.AgentName, former == null ? session.ConnectedAt : null);
         known[session.AgentName] = session.Client;
+        // A name of its own goes with the shared things it holds and its places in line (#8cc361fe).
+        if (former != null && !NameInUse(old, session)) ResourceLocks.Renamed(_state.Settings, old, session.AgentName);
         // Back under its name (the bridge replays set_name after ProJict restarts): what it holds is still its own.
         ResourceHolderBack(session);
         _state.MarkSettingsDirty();

@@ -651,7 +651,7 @@
                                         </Button>
                                         <Button Style="{StaticResource SubtleButton}" Content="Free" Command="{Binding FreeCommand}" Padding="8,3" Margin="4,0,0,0"
                                                 Visibility="{Binding IsHeld, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Free"
-                                                ToolTip="Lets it go: its holder is told, and the next one waiting may take it" />
+                                                ToolTip="Lets it go: its holder is told, and it's the turn of the next in line" />
                                     </StackPanel>
                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
                                     <TextBlock x:Name="SharedState" Text="{Binding State}" Style="{StaticResource MutedText}" Margin="10,0,0,0" VerticalAlignment="Center"

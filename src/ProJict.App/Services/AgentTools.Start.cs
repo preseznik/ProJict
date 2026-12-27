@@ -216,9 +216,11 @@ public sealed partial class AgentTools
         ["sharedMachines"] =
             "Shared things only one agent should use at a time (a test PC, a GPU, a game install, a device) are claimed with claim_resource, by " +
             "the name others use (list_resources shows them), for about how long you need it; claim it again to extend it, and release_resource " +
-            "as soon as you're done. If another agent has it, you're told who, what for and until when, and you're told when it's free: don't " +
-            "use it meanwhile. The user may reserve one too (in ProJict, perhaps until they free it), even while you hold it: then you're told " +
-            "to stop using it at once, and you're told when it's free again. They can queue for one (it's theirs the moment it's freed) or book " +
+            "as soon as you're done. If another agent has it, you're told who, what for and until when, and you're in line for it, first come, " +
+            $"first served: you're told when it's your turn, and it's kept for you for {TurnMinutes} minutes, then it's the next one's. Keep your chat watcher " +
+            "running so you hear it (agents that can't be reached are passed over), don't use it before you've claimed it, and " +
+            "give up your place with release_resource if you don't need it any more. The user may reserve one too (in ProJict, perhaps until they free it), even while you hold it: then you're told " +
+            "to stop using it at once, and you're first in line for it. They can queue for one (it's theirs the moment it's freed) or book " +
             "a slot ahead: your claim then ends when their slot begins, so plan to be done by then (list_resources shows their bookings).",
         ["helpers"] =
             "A lead agent whose subagents share its connection gives each its own session with start_session (with the subagent's name): every " +

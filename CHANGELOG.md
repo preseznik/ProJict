@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.69
+
+- **Shared machines have a real queue.** When a test PC or another shared thing was free, every agent waiting for it was told at once, and whoever was fastest got it. Now it's first come, first served: only the first in line is told, it's kept for them for 3 minutes, and then it's the next one's turn. Agents that ask later join the end. One that misses its turn goes to the end, and the second time out of the line. Agents that wouldn't hear it are passed over but keep their place, unless they're disconnected for 30 minutes. What you reserve, queue for or book still comes first. An agent can still extend its time, but it's told how many are waiting. The bar at the bottom and **Shared machines** show the line in order and whose turn it is. Agents already waiting keep their order when you update.
+
 ## 0.1.68 (2026-12-24)
 
 - **Your phone joins Tailscale without signing in.** Paste a Tailscale API access token in Settings › API's Tailscale section, and each new pairing code for your phone also carries a one-time Tailscale key: single use, approved already, and good for 10 minutes. ProJict on your phone joins your Tailscale with it, without signing in. The token is kept protected on this computer and only ever sent to Tailscale's API. Without one, or when it has expired, the code says so and the phone signs in itself. Needs ProJict for Android 0.2.6.

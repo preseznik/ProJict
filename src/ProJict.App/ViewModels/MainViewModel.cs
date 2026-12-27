@@ -526,20 +526,23 @@ public sealed partial class MainViewModel : ObservableObject
                         (ResourceLocks.NextSlot(r, now) is { } slot
                             ? $" · booked by you {ResourceLocks.Clock(slot.From!.Value)}–{slot.To!.Value.ToString("t", culture)}"
                             : "");
-            var waiting = r.Waiting.Count > 0 ? $" · {r.Waiting.Count} waiting ({string.Join(", ", r.Waiting)})" : "";
+            // The line, in order (#8cc361fe); whose turn it is comes first.
+            var turn = r.TurnOf is { } next ? $" · {next}'s turn until {r.TurnUntil:HH:mm}" : "";
+            var waiting = turn + (r.Waiting.Count > 0 ? $" · {r.Waiting.Count} in line ({string.Join(", ", r.Waiting)})" : "");
             var who = yours ? "Yours" : $"{r.HeldBy}{(r.For is { } why ? $" ({why})" : "")}";
             var state = (held ? $"{who} {until}" : "Free") + ahead + waiting;
-            var text = $"“{r.Name}”: " + (yours ? $"reserved by you {until}" : $"{who} {until}") + ahead + waiting;
-            return new ResourceBarItem(r.Name, text, state, ResourceLocks.IsOverdue(r, now), held, yours, queued?.Id, ResourceActions);
+            var text = $"“{r.Name}”: " + (yours ? $"reserved by you {until}" : held ? $"{who} {until}" : "free") + ahead + waiting;
+            return new ResourceBarItem(r.Name, text, state, ResourceLocks.IsOverdue(r, now), held, yours, queued?.Id, ResourceActions, isTurn: r.TurnOf != null);
         })];
-        ResourcesHeld = [.. SharedThings.Where(t => t.IsHeld)];
+        // Also what's kept for the next in line, so it doesn't drop out of the bar between two of them.
+        ResourcesHeld = [.. SharedThings.Where(t => t.IsHeld || t.IsTurn)];
         OnPropertyChanged(nameof(SharedThings));
         OnPropertyChanged(nameof(HasSharedThings));
         OnPropertyChanged(nameof(ResourcesHeld));
         OnPropertyChanged(nameof(HasResourcesHeld));
         // Time goes by: the minutes left (and a holder leaving for good) show without anything else happening, and your
-        // booked slots begin and what you queued for becomes yours (#68c97287).
-        if (HasResourcesHeld || (State.Settings.SharedResources ?? []).Any(r => r.Bookings.Count > 0))
+        // booked slots begin, what you queued for becomes yours (#68c97287), and the line moves on (#8cc361fe).
+        if (HasResourcesHeld || (State.Settings.SharedResources ?? []).Any(r => r.Bookings.Count > 0 || r.Waiting.Count > 0))
         {
             if (_resourceClock == null)
             {

@@ -23,6 +23,7 @@ public sealed partial class AgentTools
         _state.Settings.Sleep = new AgentsSleep { By = _state.UserName };
         _state.MarkSettingsDirty();
         SleepChanged?.Invoke();
+        AdvanceResources(); // nobody can be told it's their turn now
     }
 
     public void WakeUp()
@@ -32,6 +33,7 @@ public sealed partial class AgentTools
         sleep.WokenBy = _state.UserName;
         _state.MarkSettingsDirty();
         SleepChanged?.Invoke();
+        AdvanceResources(); // the lines for shared things move on
     }
 
     private string AsleepText(AgentsSleep sleep) =>
