@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.70
+## 0.1.70 (2026-12-27)
 
 - **Fixed: closing ProJict could cost an agent its turn at a shared machine.** Lines were kept over a restart, but a turn's 3 minutes ran on while ProJict was closed. After an update that took longer, the agent whose turn it was went to the end of the line. Now a turn starts over when ProJict does, or when the PC wakes from sleep, and so does the time an agent has been disconnected. Agents also get a minute to reconnect, so the first one back can't take a free machine before those ahead of it.
 - **An agent that disconnects during its turn no longer holds up the line.** It's the next one's turn within half a minute, and the one that left keeps its place.
